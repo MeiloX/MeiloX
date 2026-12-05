@@ -108,12 +108,12 @@ class LyricRepository @Inject constructor(
         return try {
             sourceRouter.registry.awaitInitialized()
             val provider = sourceRouter.registry.provider(ProviderIds.NETEASE) as? ScriptMusicProvider ?: return null
-            if (provider.localSession?.value?.authenticated != true) return null
             val revision = provider.accountRevision.value
             val bound = features.bind(provider.id, "cloud-lyrics:$id", expectedProvider = provider,
                 expectedAccountRevision = revision)
             bound.whileCurrent {
-                val uid = sourceRouter.account(provider.id)?.ref?.accountId?.value ?: return@whileCurrent null
+                // accountId 可能为空：交给 provider 用 storage["userId"] 兜底，不在这里直接放弃
+                val uid = sourceRouter.account(provider.id)?.ref?.accountId?.value.orEmpty()
                 provider.cloudLyric(id, uid, revision)?.also { it.privateSession = bound }
             }
         } catch (cancelled: CancellationException) {
