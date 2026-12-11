@@ -15,26 +15,23 @@ class OwnedSourceLink internal constructor(internal val owner: MusicProvider, va
 /** Only a matching declared owner receives the URL, never the rest of a private clipboard. */
 @Singleton
 class SourceLinkRouter @Inject constructor(private val registry: ProviderRegistry, private val preferences: SourcePreferences) {
-    suspend fun resolve(text: String): OwnedSourceLink? {
+    suspend fun resolve(text: String): OwnedSourceLink? = sourceLinkUrls(text).firstNotNullOfOrNull { resolveUrl(it) }
+
+    /** Route one URL as-is. Only clipboard text needs candidate extraction. */
+    suspend fun resolveUrl(url: String): OwnedSourceLink? {
+        val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: return null
         registry.awaitInitialized()
         val preferred = preferences.snapshot().preferredBrowseProvider
-        for (url in sourceLinkUrls(text)) {
-            val host = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: continue
-            val owners = registry.providers.value.filter {
-                it.status == SourceStatus.READY && SourceCapability.LINKS in it.capabilities &&
-                    it is SourceLinkCapability && host in it.linkHosts
-            }
-            // An ambiguous host is handled only by the source the user explicitly selected.
-            val owner = owners.firstOrNull { it.id == preferred } ?: owners.singleOrNull() ?: continue
-            val revision = (owner as? AccountRevisionCapability)?.accountRevision?.first()
-            val target = try { (owner as SourceLinkCapability).resolveLink(url) }
-                catch (cancelled: CancellationException) { throw cancelled } catch (_: SourceException) { null }
-            if (target != null) {
-                val result = OwnedSourceLink(owner, target, revision)
-                if (isCurrent(result)) return result
-            }
+        val owners = registry.providers.value.filter {
+            it.status == SourceStatus.READY && SourceCapability.LINKS in it.capabilities &&
+                it is SourceLinkCapability && host in it.linkHosts
         }
-        return null
+        // An ambiguous host is handled only by the source the user explicitly selected.
+        val owner = owners.firstOrNull { it.id == preferred } ?: owners.singleOrNull() ?: return null
+        val revision = (owner as? AccountRevisionCapability)?.accountRevision?.first()
+        val target = try { (owner as SourceLinkCapability).resolveLink(url) }
+            catch (cancelled: CancellationException) { throw cancelled } catch (_: SourceException) { null }
+        return target?.let { OwnedSourceLink(owner, it, revision) }?.takeIf { isCurrent(it) }
     }
 
     suspend fun isCurrent(link: OwnedSourceLink): Boolean = registry.provider(link.providerId) === link.owner &&

@@ -226,6 +226,7 @@
     <string name="clipboard_open_song">打开歌曲</string>
     <string name="clipboard_view_invitation">查看邀请</string>
     <string name="clipboard_song_not_found">网易云音乐没有返回这首歌曲。</string>
+    <string name="external_link_open_failed">无法打开此音乐链接。</string>
     <string name="clipboard_open_failed">无法打开剪贴板链接：%1$s</string>
     <string name="settings_extensions">扩展</string>
     <string name="settings_information">信息</string>

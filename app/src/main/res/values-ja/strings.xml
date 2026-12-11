@@ -226,6 +226,7 @@
   <string name="clipboard_open_song">曲を開く</string>
   <string name="clipboard_view_invitation">招待を表示</string>
   <string name="clipboard_song_not_found">NetEase からこの曲が返されませんでした。</string>
+  <string name="external_link_open_failed">この音楽リンクを開けませんでした。</string>
   <string name="clipboard_open_failed">クリップボードのリンクを開けませんでした: %1$s</string>
   <string name="settings_extensions">拡張</string>
   <string name="settings_information">情報</string>

@@ -226,6 +226,7 @@
     <string name="clipboard_open_song">開啟歌曲</string>
     <string name="clipboard_view_invitation">查看邀請</string>
     <string name="clipboard_song_not_found">網易雲音樂沒有回傳這首歌曲。</string>
+    <string name="external_link_open_failed">無法開啟此音樂連結。</string>
     <string name="clipboard_open_failed">無法開啟剪貼簿連結：%1$s</string>
     <string name="settings_extensions">擴充功能</string>
     <string name="settings_information">資訊</string>
