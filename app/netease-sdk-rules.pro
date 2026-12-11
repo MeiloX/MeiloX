@@ -27,6 +27,3 @@
 -keepclassmembers class com.ljyh.mei.data.network.CaptchaBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
--keepclassmembers class com.ljyh.mei.data.network.AccountCaptchaScriptBridge {
-    @android.webkit.JavascriptInterface <methods>;
-}

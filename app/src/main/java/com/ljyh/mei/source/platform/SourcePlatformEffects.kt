@@ -35,13 +35,6 @@ import okio.BufferedSink
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Sign-in actions that may raise the interactive verification challenge. */
-private val LOGIN_VERIFICATION_ACTIONS = setOf(
-    "loginWithMobilePassword",
-    "loginWithMobileSms",
-    "loginWithUpSms",
-)
-
 /** The host exposes bounded native capabilities only to the invoking, approved source instance. */
 @Singleton
 class SourcePlatformEffects @Inject constructor(
@@ -124,14 +117,9 @@ class SourcePlatformEffects @Inject constructor(
         source: ScriptMusicProvider,
     ): SourceHostEffectResult {
         val arguments = effect.parameters.get("arguments")
-        // Phone binding runs inside a signed-in session; a sign-in attempt has no session yet.
-        val authorizedFlow = when {
-            scope.feature == "security" && scope.action == "beginPhoneBinding" -> source.localSession != null
-            scope.feature == "login" && scope.action in LOGIN_VERIFICATION_ACTIONS -> true
-            else -> false
-        }
-        if (!authorizedFlow || source.manifest.id != BundledSourceProvisioner.NETEASE_ID ||
+        if (source.localSession == null || source.manifest.id != BundledSourceProvisioner.NETEASE_ID ||
             scope.providerId != ProviderIds.NETEASE ||
+            scope.feature != "security" || scope.action != "beginPhoneBinding" ||
             "netease.securityHeaders" !in source.manifest.permissions.nativeSdks ||
             effect.parameters.keySet().any { it != "name" && it != "arguments" } ||
             arguments != null && (!arguments.isJsonObject || arguments.asJsonObject.size() != 0)

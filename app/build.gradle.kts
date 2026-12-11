@@ -106,8 +106,8 @@ android {
             .get()
         minSdk = 31
         targetSdk = 37
-        versionCode = 20
-        versionName = "2.0.2"
+        versionCode = 18
+        versionName = "2.0.0"
         buildConfigField("long", "BUILD_NUMBER", "${buildNumber}L")
         buildConfigField("String", "BUILD_COMMIT_SHA", "\"$buildCommitSha\"")
         buildConfigField("boolean", "BUILD_SOURCE_DIRTY", buildSourceDirty.toString())

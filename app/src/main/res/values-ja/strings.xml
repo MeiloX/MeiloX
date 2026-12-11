@@ -588,6 +588,7 @@
   <string name="pc_qr_login_flashlight">懐中電灯</string>
   <string name="pc_qr_login_invalid_qr">これは NetEase Cloud Music の Web サイトまたはデスクトップアプリのサインイン用 QR コードではありません</string>
   <string name="pc_qr_login_expired">QR コードの有効期限が切れています。PC で更新して、再度スキャンしてください。</string>
+  <string name="pc_qr_login_verification_required">公式アプリでセキュリティ認証を完了してから、新しい QR コードをスキャンしてください。</string>
   <string name="pc_qr_login_request_failed">NetEase Cloud Music に接続できませんでした。ネットワークを確認して再度お試しください。</string>
   <string name="pc_qr_login_cancel_failed">キャンセルを送信できませんでした。サインインは認証されておらず、QR コードは自動的に期限切れになります。</string>
   <string name="pc_qr_login_camera_error">カメラを開始できません</string>

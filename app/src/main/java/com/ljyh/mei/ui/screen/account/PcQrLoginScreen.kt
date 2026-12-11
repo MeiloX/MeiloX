@@ -1331,6 +1331,7 @@ internal fun resolveNeteaseMobileLoginError(
 private fun PcQrLoginError.localizedMessage(): String = when (kind) {
     PcQrLoginErrorKind.InvalidQr -> stringResource(R.string.pc_qr_login_invalid_qr)
     PcQrLoginErrorKind.Expired -> stringResource(R.string.pc_qr_login_expired)
+    PcQrLoginErrorKind.VerificationRequired -> stringResource(R.string.pc_qr_login_verification_required)
     PcQrLoginErrorKind.CancelFailed -> stringResource(R.string.pc_qr_login_cancel_failed)
     PcQrLoginErrorKind.Camera -> message?.takeIf(String::isNotBlank)
         ?: stringResource(R.string.pc_qr_login_camera_error)
