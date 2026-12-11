@@ -1610,6 +1610,25 @@ class ScriptPluginPolicyTest {
         assertEquals(com.ljyh.mei.source.shared.OnlineSessionKind.Web, kind(mapOf("cookie" to "legacy-bare-token==")))
     }
 
+    @Test fun marketReplacementRecoveryRequiresTheExactStableMarkerAndReceipt() {
+        val stableArchive = "89da08e05161c0f6a9218dee7a8f68e130f689e1027823cad532137a40937c48"
+        val stablePayload = "67e37c6b55a1c85faef1c6e9573613b470ea81f694499565b56a7ded58fd3deb"
+        val marketPayload = "b3aaf8465abc9c689cf9eb30be6687c5b124d2cd7a0fdf11948282bc4baea480"
+        val stable = "$stableArchive:$stablePayload"
+        val official = "https://github.com/MeiloX/MeiloX-Netease-Source"
+        val source = BundledSourceProvisioner
+        assertEquals(marketPayload, source.marketReplacementFingerprint(stable, official, marketPayload))
+        assertEquals(marketPayload, source.marketReplacementFingerprint(stable,
+            "https://github.com/NEORUAA/MeiloX-Netease-Source", marketPayload))
+        for (unowned in listOf("external", "removed", "absent", stableArchive, "$stableArchive:$marketPayload")) {
+            assertNull(source.marketReplacementFingerprint(unowned, official, marketPayload))
+        }
+        assertNull(source.marketReplacementFingerprint(stable, null, marketPayload))
+        assertNull(source.marketReplacementFingerprint(stable, "$official-fork", marketPayload))
+        assertNull(source.marketReplacementFingerprint(stable, official, null))
+        assertNull(source.marketReplacementFingerprint(stable, official, stablePayload))
+    }
+
     @Test fun interruptedBundledSwapsRecoverProvenanceWithoutOverwritingExternalPackages() {
         val root = java.nio.file.Files.createTempDirectory("source-transaction").toFile()
         try {
@@ -1633,6 +1652,27 @@ class ScriptPluginPolicyTest {
             BundledSourceProvisioner.recover(root)
             assertEquals("external", marker.readText())
             assertTrue(destination.isDirectory)
+
+            val previous = "${"c".repeat(64)}:${BundledSourceProvisioner.contentFingerprint(destination)}"
+            val otherPayload = "${"d".repeat(64)}:${"e".repeat(64)}"
+            for (initialMarker in listOf(previous, otherPayload)) {
+                assertTrue(destination.renameTo(backup))
+                marker.writeText(initialMarker)
+                journal.writeText("$previous\n$otherPayload")
+                BundledSourceProvisioner.recover(root)
+                assertEquals(previous, marker.readText())
+                assertTrue(destination.isDirectory)
+                assertFalse(backup.exists())
+                assertFalse(journal.exists())
+            }
+            assertTrue(destination.renameTo(backup))
+            java.io.File(backup, "index.js").appendText("modified backup")
+            marker.writeText(previous)
+            journal.writeText("$previous\n$otherPayload")
+            BundledSourceProvisioner.recover(root)
+            assertFalse(destination.exists())
+            assertTrue(backup.isDirectory)
+            assertTrue(journal.isFile)
         } finally { root.deleteRecursively() }
     }
 
