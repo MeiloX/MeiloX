@@ -118,9 +118,9 @@ diff --git a/glasmio-scaffold/src/main/java/io/github/neoruaa/glasmio/scaffold/G
      CompositionLocalProvider(LocalGlassColors provides colors, LocalContentColor provides colors.content) {
          BoxWithConstraints(modifier.fillMaxWidth().glasmioAdaptiveContent()
              .windowInsetsPadding(WindowInsets.glasmioPageHeaderInsets)
-@@ -714,7 +709,7 @@ private fun GlasmioNavigationHeader(
-     val searchVisible by remember(searchGroups.map { it.search }) {
-         derivedStateOf { searchGroups.any { it.search!!.configuration.value.active || it.search.progress.value > 0f } }
+@@ -715,7 +710,7 @@ private fun GlasmioNavigationHeader(
+     val searchVisible by remember(searchStates) {
+         derivedStateOf { searchStates.any { it.configuration.value.active || it.progress.value > 0f } }
      }
 -    val horizontalMargin = if (hasTopBar) IosPageHorizontalPadding else navigationHeaderHorizontalMargin()
 +    val horizontalMargin = if (hasTopBar) IosPageHorizontalPadding else LocalGlasmioToolbarHorizontalPadding.current
