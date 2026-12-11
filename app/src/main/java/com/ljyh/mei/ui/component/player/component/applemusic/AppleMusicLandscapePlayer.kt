@@ -8,7 +8,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,7 +24,7 @@ import com.ljyh.mei.constants.LandscapeMiniPlayerHeight
 import com.ljyh.mei.constants.MiniPlayerHeight
 import com.ljyh.mei.ui.component.sheet.LocalMiniPlayerAccessoryLayout
 import com.ljyh.mei.ui.component.player.LocalPlayerLyricsRequest
-import com.ljyh.mei.ui.component.player.MiniPlayer
+import com.ljyh.mei.ui.component.player.MiniPlayerActions
 import com.ljyh.mei.ui.component.player.component.FluidBackground
 import com.ljyh.mei.ui.component.player.overlay.PlayerOverlayHandler
 import com.ljyh.mei.ui.component.player.rememberPlayerSheetPresentation
@@ -50,7 +49,7 @@ import kotlinx.coroutines.launch
 @SuppressLint("ConfigurationScreenWidthHeight")
 @OptIn(UnstableApi::class)
 @Composable
-fun AppleMusicLandscapePlayer(
+internal fun AppleMusicLandscapePlayer(
     state: GlasmioBottomSheetState,
     modifier: Modifier = Modifier,
     stateContainer: PlayerStateContainer,
@@ -58,7 +57,7 @@ fun AppleMusicLandscapePlayer(
     collapsedBackdrop: Backdrop,
     playerBackgroundBackdrop: LayerBackdrop,
     playerContentBackdrop: LayerBackdrop,
-    compactMiniPlayerProgress: State<Float>,
+    miniPlayer: @Composable (Modifier, MiniPlayerActions) -> Unit,
     miniPlayerVerticalOffset: () -> Dp,
 ) {
     val device = rememberDeviceInfo()
@@ -149,17 +148,14 @@ fun AppleMusicLandscapePlayer(
             )
         },
         collapsedContent = { gestures ->
-            MiniPlayer(
-                // These parameters are unused by the mini player.
-                position = 0L,
-                duration = 0L,
-                backdrop = collapsedBackdrop,
-                compactProgress = compactMiniPlayerProgress,
-                gestureModifier = gestures,
-                onClick = expandPlayer,
-                onMoreClick = overlayHandler::showMoreAction,
-                onLyricsClick = openLandscapeLyrics,
-                onQueueClick = openLandscapeQueue,
+            miniPlayer(
+                gestures,
+                MiniPlayerActions(
+                    onClick = expandPlayer,
+                    onMoreClick = overlayHandler::showMoreAction,
+                    onLyricsClick = openLandscapeLyrics,
+                    onQueueClick = openLandscapeQueue,
+                ),
             )
         }
     ) {

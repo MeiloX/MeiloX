@@ -700,6 +700,23 @@ class PlayerSheetMotionTest {
         } finally { state.dispose() }
     }
 
+    @Test fun initialPlaybackVisibilitySettlesAtItsAnchorWithoutAFrame() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + BroadcastFrameClock())
+        val anchors = mutableListOf<Int>()
+        val state = GlasmioBottomSheetState(scope, 1f, { anchors += it }, 0.dp, 100.dp,
+            800.dp, 0.dp, dismissedAnchor)
+        try {
+            state.syncPlaybackVisibility(true, animate = false)
+            assertTrue(state.isCollapsed)
+            assertEquals(100.dp, state.value)
+
+            state.syncPlaybackVisibility(false, animate = false)
+            assertTrue(state.isDismissed)
+            assertEquals(0.dp, state.value)
+            assertEquals(listOf(collapsedAnchor, dismissedAnchor), anchors)
+        } finally { state.dispose() }
+    }
+
     @Test fun restoredPlaybackReversesDismissalBeforeOrAfterItFinishes() = runBlocking {
         for (restoreAfterFrames in listOf(0, 8, 180)) {
             val clock = BroadcastFrameClock()

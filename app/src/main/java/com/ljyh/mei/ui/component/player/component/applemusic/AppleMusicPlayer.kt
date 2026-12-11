@@ -107,7 +107,7 @@ import com.kyant.shapes.Capsule
 import com.ljyh.mei.constants.MiniPlayerHeight
 import com.ljyh.mei.constants.PlayerHorizontalPadding
 import com.ljyh.mei.constants.ThumbnailCornerRadius
-import com.ljyh.mei.ui.component.player.MiniPlayer
+import com.ljyh.mei.ui.component.player.MiniPlayerActions
 import com.ljyh.mei.ui.component.player.component.FluidBackground
 import com.ljyh.mei.ui.component.player.component.LyricScreen
 import com.ljyh.mei.ui.component.player.component.PlayerControlsSection
@@ -128,7 +128,7 @@ internal enum class AppleMusicPlayerPage { Artwork, Lyrics, Queue }
 
 @OptIn(UnstableApi::class)
 @Composable
-fun AppleMusicPlayer(
+internal fun AppleMusicPlayer(
     state: GlasmioBottomSheetState,
     modifier: Modifier = Modifier,
     stateContainer: PlayerStateContainer,
@@ -137,7 +137,7 @@ fun AppleMusicPlayer(
     playerBackgroundBackdrop: LayerBackdrop,
     playerContentBackdrop: LayerBackdrop,
     playerCoverBackdrop: LayerBackdrop,
-    compactMiniPlayerProgress: State<Float>,
+    miniPlayer: @Composable (Modifier, MiniPlayerActions) -> Unit,
     miniPlayerVerticalOffset: () -> Dp,
 ) {
     val density = LocalDensity.current
@@ -440,16 +440,7 @@ fun AppleMusicPlayer(
                 )
             },
             collapsedContent = { gestures ->
-                MiniPlayer(
-                    // The mini player has no progress indicator, so it does not
-                    // need to subscribe to the expanded player's position clock.
-                    position = 0L,
-                    duration = 0L,
-                    backdrop = collapsedBackdrop,
-                    compactProgress = compactMiniPlayerProgress,
-                    gestureModifier = gestures,
-                    onClick = expandPlayer,
-                )
+                miniPlayer(gestures, MiniPlayerActions(onClick = expandPlayer))
             }
         ) {
             Box(

@@ -19,16 +19,22 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.Alignment
 import com.ljyh.mei.ui.component.sheet.LocalPlayerSheet
 import com.ljyh.mei.ui.component.sheet.rememberPlayerSheetLayers
 import com.ljyh.mei.ui.component.sheet.PlayerSheetArtworkOverlay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import com.ljyh.mei.ui.component.CopyNamePopoverHost
@@ -56,6 +62,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ljyh.mei.R
+import com.ljyh.mei.constants.LandscapeMiniPlayerHeight
+import com.ljyh.mei.constants.MiniPlayerHeight
+import com.ljyh.mei.ui.component.sheet.LocalMiniPlayerAccessoryLayout
 import com.ljyh.mei.data.model.MediaMetadata
 import com.ljyh.mei.data.model.metadata
 import com.ljyh.mei.playback.PrivateFmMode
@@ -123,13 +132,43 @@ fun BottomSheetPlayer(
     state: GlasmioBottomSheetState,
     modifier: Modifier = Modifier,
     compactMiniPlayerProgress: State<Float>,
+    restoring: Boolean,
     miniPlayerVerticalOffset: () -> Dp,
     onBackgroundReadyChanged: (Boolean) -> Unit = {},
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
-    val playerConnection = LocalPlayerConnection.current ?: return
+    val playerConnection = LocalPlayerConnection.current
     val device = rememberDeviceInfo()
     val collapsedBackdrop = LocalGlassBackdrop.current
+    val currentBackdrop by rememberUpdatedState(collapsedBackdrop)
+    val currentCompactProgress by rememberUpdatedState(compactMiniPlayerProgress)
+    val currentRestoring by rememberUpdatedState(restoring)
+    // Carry the same mini-player composition from the startup shell into the sheet.
+    val miniPlayerContent = remember {
+        movableContentOf { gestures: Modifier, actions: MiniPlayerActions, artwork: Pair<String, Painter>? ->
+            MiniPlayer(
+                backdrop = currentBackdrop,
+                compactProgress = currentCompactProgress,
+                restoring = currentRestoring,
+                artwork = artwork,
+                actions = actions,
+                gestureModifier = gestures,
+            )
+        }
+    }
+    if (playerConnection == null) {
+        val height = if (device.isLandscape && LocalMiniPlayerAccessoryLayout.current == null) {
+            LandscapeMiniPlayerHeight
+        } else MiniPlayerHeight
+        Box(modifier) {
+            Box(Modifier.align(Alignment.TopCenter).height(height).offset {
+                IntOffset(0, (state.expandedBound - state.collapsedBound + miniPlayerVerticalOffset()).roundToPx())
+            }) {
+                miniPlayerContent(Modifier, MiniPlayerActions(), null)
+            }
+        }
+        return
+    }
     // Record the mesh background directly so glass shares the same live Compose layer.
     val playerBackgroundBackdrop = rememberLayerBackdrop()
     // Record foreground content independently to keep glass out of its own sample source.
@@ -223,6 +262,9 @@ fun BottomSheetPlayer(
         }
     }
     val artwork = currentUrl?.let { url -> artworks[url]?.let { url to it } }
+    val miniPlayer: @Composable (Modifier, MiniPlayerActions) -> Unit = { gestures, actions ->
+        miniPlayerContent(gestures, actions, artwork)
+    }
     val decodedMixArtwork = mixArtworkUrl?.let(artworks::get)?.state?.collectAsStateWithLifecycle()?.value
     val readyMixPainter = (decodedMixArtwork as? AsyncImagePainter.State.Success)?.painter
     val retainedMixPainter = remember(mixArtworkUrl) { arrayOfNulls<Painter>(1) }
@@ -275,7 +317,7 @@ fun BottomSheetPlayer(
                     collapsedBackdrop = collapsedBackdrop,
                     playerBackgroundBackdrop = playerBackgroundBackdrop,
                     playerContentBackdrop = playerContentBackdrop,
-                    compactMiniPlayerProgress = compactMiniPlayerProgress,
+                    miniPlayer = miniPlayer,
                     miniPlayerVerticalOffset = miniPlayerVerticalOffset,
                 )
             } else {
@@ -288,7 +330,7 @@ fun BottomSheetPlayer(
                     playerBackgroundBackdrop = playerBackgroundBackdrop,
                     playerContentBackdrop = playerContentBackdrop,
                     playerCoverBackdrop = playerCoverBackdrop,
-                    compactMiniPlayerProgress = compactMiniPlayerProgress,
+                    miniPlayer = miniPlayer,
                     miniPlayerVerticalOffset = miniPlayerVerticalOffset,
                 )
             }

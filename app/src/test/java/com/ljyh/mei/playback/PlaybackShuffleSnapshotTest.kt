@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.preferencesOf
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import com.ljyh.mei.constants.PlaybackSnapshotKey
 import com.ljyh.mei.constants.RestorePlaybackPositionKey
 import com.ljyh.mei.constants.RestorePlaybackStateKey
 import com.ljyh.mei.playback.queue.PlaylistQueueSource
@@ -17,6 +18,16 @@ import org.junit.Test
 
 class PlaybackShuffleSnapshotTest {
     private val gson = Gson()
+
+    @Test
+    fun startupLoadingRequiresAnItemInTheSavedQueue() {
+        assertFalse(emptyPreferences().hasSavedPlaybackQueue())
+        assertFalse(preferencesOf(PlaybackSnapshotKey to "invalid").hasSavedPlaybackQueue())
+        assertFalse(preferencesOf(PlaybackSnapshotKey to gson.toJson(PlaybackSnapshot())).hasSavedPlaybackQueue())
+
+        val saved = PlaybackSnapshot(items = listOf(PlaybackItemSnapshot("saved-track")))
+        assertTrue(preferencesOf(PlaybackSnapshotKey to gson.toJson(saved)).hasSavedPlaybackQueue())
+    }
 
     @Test
     fun sourceShuffleLocatorsRoundTripWithStableDiskFieldsAndLegacyAliases() {

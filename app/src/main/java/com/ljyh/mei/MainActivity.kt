@@ -97,7 +97,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -252,8 +251,10 @@ import com.ljyh.mei.ui.component.player.floatingLyricsPipParams
 import com.ljyh.mei.playback.ENABLE_FLOATING_LYRICS
 import com.ljyh.mei.playback.DISABLE_FLOATING_LYRICS
 import androidx.lifecycle.Lifecycle
+import io.github.neoruaa.glasmio.scaffold.collapsedAnchor
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioBottomSheetState
 import io.github.neoruaa.glasmio.scaffold.GlasmioBottomSheetState
+import com.ljyh.mei.playback.hasSavedPlaybackQueue
 import com.ljyh.mei.ui.component.sheet.syncPlaybackVisibility
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioAppBarScrollBehavior
 import io.github.neoruaa.glasmio.scaffold.resetHeightOffset
@@ -512,6 +513,16 @@ class MainActivity : ComponentActivity() {
             val navigationTabOrder = navigationPreferences?.get(NavigationTabOrderKey)
                 ?: Index.DefaultOrder.joinToString(",", transform = Index::name)
             var playerConnection by remember { mutableStateOf<PlayerConnection?>(null) }
+            var playbackRestoreFinished by remember { mutableStateOf(false) }
+            var hasHadPlayback by remember { mutableStateOf(false) }
+            val hasSavedQueue = remember { initialPreferences.hasSavedPlaybackQueue() }
+            var showPlaybackRestore by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { showPlaybackRestore = hasSavedQueue }
+            LaunchedEffect(playerConnection) {
+                val connection = playerConnection ?: return@LaunchedEffect
+                connection.service.awaitPlaybackRestore()
+                playbackRestoreFinished = true
+            }
             var playerVisibilitySynchronized by remember { mutableStateOf(false) }
             val playerLyricsRequest = remember { mutableStateOf(false) }
             val playerSavedState = rememberSaveableStateHolder()
@@ -519,7 +530,6 @@ class MainActivity : ComponentActivity() {
             var clipboardInspected by rememberSaveable { mutableStateOf(false) }
             val startupUpdate by startupUpdates.pending.collectAsStateWithLifecycle()
 
-            var isMeasured by remember { mutableStateOf(false) }
             DisposableEffect(Unit) {
                 val intent = Intent(context, MusicService::class.java)
 
@@ -537,6 +547,8 @@ class MainActivity : ComponentActivity() {
                                 database,
                                 lifecycleOwner.lifecycleScope
                             )
+                        } else {
+                            playbackRestoreFinished = true
                         }
                     }
 
@@ -546,11 +558,22 @@ class MainActivity : ComponentActivity() {
                         Timber.tag("MainActivity").d("Service Disconnected")
                         playerConnection?.dispose() // 假设你有 dispose 方法清理资源
                         playerConnection = null
+                        playbackRestoreFinished = true
+                    }
+
+                    override fun onNullBinding(name: ComponentName?) {
+                        playbackRestoreFinished = true
+                    }
+
+                    override fun onBindingDied(name: ComponentName?) {
+                        playbackRestoreFinished = true
                     }
                 }
 
                 // Binding creates the service; Media3 starts foreground service ownership for playback.
-                context.bindService(intent, connection, Context.BIND_AUTO_CREATE)
+                if (!context.bindService(intent, connection, Context.BIND_AUTO_CREATE)) {
+                    playbackRestoreFinished = true
+                }
 
                 onDispose {
                     // Compose 销毁时解绑
@@ -711,9 +734,6 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .background(if (pictureInPictureMode) Color.Black else MaterialTheme.colorScheme.background)
                             .nestedScroll(navigationScroll.nestedScrollConnection)
-                            .onSizeChanged {
-                                isMeasured = true
-                            }
                     ) {
                     val isLandscape = rememberDeviceInfo().isLandscape
                     val horizontalBar = horizontalBottomBarDimensions()
@@ -884,6 +904,7 @@ class MainActivity : ComponentActivity() {
                         dismissedBound = 0.dp,
                         collapsedBound = collapsedBound,
                         expandedBound = maxHeight,
+                        initialAnchor = collapsedAnchor,
                     )
                     LaunchedEffect(openSongRecognition, playerBottomSheetState) {
                         if (openSongRecognition) {
@@ -1104,13 +1125,19 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    DisposableEffect(playerConnection, playerBottomSheetState, isMeasured) {
+                    DisposableEffect(playerConnection, playerBottomSheetState) {
                         playerVisibilitySynchronized = false
-                        val player =
-                            playerConnection?.player ?: return@DisposableEffect onDispose { }
-                        if (!isMeasured) return@DisposableEffect onDispose { }
+                        val connection = playerConnection ?: return@DisposableEffect onDispose { }
+                        val player = connection.player
                         fun syncPlayerVisibility() {
-                            playerBottomSheetState.syncPlaybackVisibility(player.currentMediaItem != null)
+                            val hasCurrentMediaItem = player.currentMediaItem != null
+                            if (hasCurrentMediaItem || hasHadPlayback) {
+                                playerBottomSheetState.syncPlaybackVisibility(
+                                    hasCurrentMediaItem,
+                                    animate = hasHadPlayback,
+                                )
+                            }
+                            if (hasCurrentMediaItem) hasHadPlayback = true
                             playerVisibilitySynchronized = true
                         }
                         val listener = object : Player.Listener {
@@ -1332,6 +1359,7 @@ class MainActivity : ComponentActivity() {
                                             backdrop = bottomControlsBackdrop,
                                             pageVisible = pageVisible,
                                             pageDarkAppearance = pageDarkAppearance,
+                                            restoring = showPlaybackRestore && !playbackRestoreFinished,
                                             onBackgroundReadyChanged = onPlayerBackgroundReadyChanged,
                                         )
                                     }
@@ -1576,7 +1604,6 @@ class MainActivity : ComponentActivity() {
                                         topBar = if (topBarMode) ({ availableWidth ->
                                             AnimatedVisibility(
                                                 visible = navigationPreferences != null &&
-                                                    playerVisibilitySynchronized &&
                                                     selectionToolbar.content.value == null,
                                                 enter = fadeIn(), exit = fadeOut(),
                                             ) {
@@ -2057,6 +2084,7 @@ private fun BoxScope.AnimatedMiniPlayerLayer(
     backdrop: Backdrop,
     pageVisible: State<Boolean>,
     pageDarkAppearance: Boolean?,
+    restoring: Boolean,
     onBackgroundReadyChanged: (Boolean) -> Unit,
 ) {
     val miniPlayerVerticalOffset = remember(motion, verticalTravel, searchVerticalOffset) {
@@ -2104,6 +2132,7 @@ private fun BoxScope.AnimatedMiniPlayerLayer(
                 state = state,
                 modifier = Modifier.fillMaxSize(),
                 compactMiniPlayerProgress = motion.contentProgress,
+                restoring = restoring,
                 miniPlayerVerticalOffset = miniPlayerVerticalOffset,
                 onBackgroundReadyChanged = onBackgroundReadyChanged,
             )

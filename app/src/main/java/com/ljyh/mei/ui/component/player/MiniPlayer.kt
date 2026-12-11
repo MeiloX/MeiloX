@@ -19,11 +19,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -33,6 +33,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -41,20 +43,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.drawWithContent
 import com.ljyh.mei.ui.component.sheet.LocalPlayerSheet
 import com.ljyh.mei.ui.component.sheet.recordPlayerContent
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.sp
@@ -62,6 +65,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import io.github.neoruaa.glasmio.glass.render.Backdrop
+import coil3.compose.AsyncImagePainter
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.shapes.Capsule
 import com.ljyh.mei.R
@@ -95,6 +99,13 @@ import com.ljyh.mei.ui.component.sheet.MiniPlayerAccessoryLayout
 import io.github.neoruaa.glasmio.scaffold.glasmioNavigationScrollHint
 import io.github.neoruaa.glasmio.scaffold.glasmioAdaptiveContent
 import kotlin.math.roundToInt
+
+internal data class MiniPlayerActions(
+    val onClick: (() -> Unit)? = null,
+    val onMoreClick: (() -> Unit)? = null,
+    val onLyricsClick: (() -> Unit)? = null,
+    val onQueueClick: (() -> Unit)? = null,
+)
 
 internal val LocalMiniPlayerAppearance = staticCompositionLocalOf<Boolean?> { null }
 
@@ -159,25 +170,21 @@ private fun Modifier.nextButtonWidth(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun MiniPlayer(
-    @Suppress("UNUSED_PARAMETER") position: Long,
-    @Suppress("UNUSED_PARAMETER") duration: Long,
+internal fun MiniPlayer(
     modifier: Modifier = Modifier,
     backdrop: Backdrop = LocalGlassBackdrop.current,
     compactProgress: State<Float>,
-    onClick: () -> Unit,
-    onCoverBoundsChanged: ((Rect) -> Unit)? = null,
-    onMoreClick: () -> Unit = {},
-    onLyricsClick: () -> Unit = onClick,
-    onQueueClick: () -> Unit = {},
+    restoring: Boolean,
+    artwork: Pair<String, Painter>?,
+    actions: MiniPlayerActions,
     gestureModifier: Modifier = Modifier,
 ) {
+    val firstArtworkReady = rememberFirstMiniPlayerArtwork(artwork?.second)
     val appearance = LocalMiniPlayerAppearance.current
     val contentModifier = modifier.glasmioAdaptiveContent()
     if (appearance == null) {
         MiniPlayerContent(
-            contentModifier, backdrop, compactProgress, onClick, onCoverBoundsChanged,
-            onMoreClick, onLyricsClick, onQueueClick, gestureModifier,
+            contentModifier, backdrop, compactProgress, restoring, artwork, firstArtworkReady, actions, gestureModifier,
         )
     } else {
         MusicTheme(
@@ -188,8 +195,7 @@ fun MiniPlayer(
                 LocalGlassColors provides defaultGlassColors(appearance, MaterialTheme.colorScheme.primary),
             ) {
                 MiniPlayerContent(
-                    contentModifier, backdrop, compactProgress, onClick, onCoverBoundsChanged,
-                    onMoreClick, onLyricsClick, onQueueClick, gestureModifier,
+                    contentModifier, backdrop, compactProgress, restoring, artwork, firstArtworkReady, actions, gestureModifier,
                 )
             }
         }
@@ -202,19 +208,16 @@ private fun MiniPlayerContent(
     modifier: Modifier,
     backdrop: Backdrop,
     compactProgress: State<Float>,
-    onClick: () -> Unit,
-    onCoverBoundsChanged: ((Rect) -> Unit)?,
-    onMoreClick: () -> Unit,
-    onLyricsClick: () -> Unit,
-    onQueueClick: () -> Unit,
+    restoring: Boolean,
+    artwork: Pair<String, Painter>?,
+    firstArtworkReady: Boolean,
+    actions: MiniPlayerActions,
     gestureModifier: Modifier,
 ) {
     val accessoryLayout = LocalMiniPlayerAccessoryLayout.current
     if (accessoryLayout == null && com.ljyh.mei.ui.component.utils.rememberDeviceInfo().isLandscape) {
         LandscapeMiniPlayer(
-            modifier, backdrop, onClick, onMoreClick, onLyricsClick, onQueueClick,
-            onCoverBoundsChanged,
-            gestureModifier,
+            modifier, backdrop, restoring, artwork, firstArtworkReady, actions, gestureModifier,
         )
         return
     }
@@ -228,12 +231,13 @@ private fun MiniPlayerContent(
     val sheetTransitioning by remember(sheet) {
         derivedStateOf { sheet?.isTransitioning == true }
     }
-    val playerConnection = LocalPlayerConnection.current ?: return
-    val isPlaying by playerConnection.isPlaying.collectAsState()
-    val playbackState by playerConnection.playbackState.collectAsState()
-    val error by playerConnection.error.collectAsState()
-    val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
-    val canSkipNext by playerConnection.canSkipNext.collectAsState()
+    val playerConnection = LocalPlayerConnection.current
+    val isPlaying = playerConnection?.isPlaying?.collectAsState()?.value == true
+    val playbackState = playerConnection?.playbackState?.collectAsState()?.value ?: Player.STATE_IDLE
+    val error = playerConnection?.error?.collectAsState()?.value
+    val mediaMetadata = playerConnection?.mediaMetadata?.collectAsState()?.value
+    val hasTrack = mediaMetadata != null && !restoring
+    val canSkipNext = hasTrack && playerConnection?.canSkipNext?.collectAsState()?.value == true
     var nextClickCount by remember { mutableIntStateOf(0) }
     val playPauseDescription = stringResource(if (isPlaying) R.string.player_pause else R.string.player_play)
     val nextDescription = stringResource(R.string.player_next)
@@ -255,7 +259,7 @@ private fun MiniPlayerContent(
             .miniPlayerChromeHint(chromeHint.takeIf { inline })
             .miniPlayerHorizontalPadding(horizontalProgress, accessoryLayout)
             .miniPlayerChromeHint(chromeHint.takeUnless { inline })
-            .then(gestureModifier)
+            .then(if (hasTrack) gestureModifier else Modifier)
             .testTag("MeiloXMiniPlayerSurface")
             .onGloballyPositioned {
                 // This modifier is outside GlassSurface's press layer. Avoid boundsInRoot,
@@ -273,10 +277,12 @@ private fun MiniPlayerContent(
         morphProgress = contentProgress,
         morphVerticalTravel = if (accessoryLayout != null) 0.dp else MiniPlayerInlineVerticalTravel,
         style = GlassSurfaceStyle.Navigation,
-        onClick = {
-            sheet?.prepareTransition()
-            sheet?.releasePressHighlight()
-            onClick()
+        onClick = actions.onClick?.takeIf { hasTrack }?.let { expand ->
+            {
+                sheet?.prepareTransition()
+                sheet?.releasePressHighlight()
+                expand()
+            }
         },
     ) {
         Row(
@@ -298,14 +304,14 @@ private fun MiniPlayerContent(
                 ),
         ) {
             Box(Modifier.weight(1f)) {
-                mediaMetadata?.let {
-                    MiniMediaInfo(
-                        mediaMetadata = it,
-                        error = error,
-                        onCoverBoundsChanged = onCoverBoundsChanged,
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                    )
-                }
+                MiniMediaInfo(
+                    mediaMetadata = mediaMetadata,
+                    restoring = restoring,
+                    artwork = artwork,
+                    showArtworkPlaceholder = !firstArtworkReady || mediaMetadata == null,
+                    error = error,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
             }
 
             CompositionLocalProvider(LocalRippleConfiguration provides null) {
@@ -315,12 +321,15 @@ private fun MiniPlayerContent(
                 ) {
                     IconButton(
                         modifier = Modifier.size(40.dp).semantics { contentDescription = playPauseDescription },
+                        enabled = hasTrack,
                         onClick = {
-                            if (playbackState == Player.STATE_ENDED) {
-                                playerConnection.player.seekTo(0, 0)
-                                playerConnection.player.playWhenReady = true
-                            } else {
-                                playerConnection.player.togglePlayPause()
+                            playerConnection?.player?.let { player ->
+                                if (playbackState == Player.STATE_ENDED) {
+                                    player.seekTo(0, 0)
+                                    player.playWhenReady = true
+                                } else {
+                                    player.togglePlayPause()
+                                }
                             }
                         },
                     ) {
@@ -363,7 +372,7 @@ private fun MiniPlayerContent(
                                 enabled = canSkipNext,
                                 onClick = {
                                     nextClickCount++
-                                    playerConnection.seekToNext()
+                                    playerConnection?.seekToNext()
                                 },
                             ) {
                                 AppleMusicSkipIcon(
@@ -383,11 +392,13 @@ private fun MiniPlayerContent(
 }
 
 @Composable
-fun MiniMediaInfo(
-    mediaMetadata: MediaMetadata,
+private fun MiniMediaInfo(
+    mediaMetadata: MediaMetadata?,
+    restoring: Boolean,
+    artwork: Pair<String, Painter>?,
+    showArtworkPlaceholder: Boolean,
     error: PlaybackException?,
     modifier: Modifier = Modifier,
-    onCoverBoundsChanged: ((Rect) -> Unit)? = null,
 ) {
     val sheet = LocalPlayerSheet.current
     SideEffect { sheet?.miniArtworkCornerRadius = MiniPlayerArtworkCornerRadius }
@@ -400,35 +411,21 @@ fun MiniMediaInfo(
     ) {
         Box(modifier = Modifier.padding(4.dp)) {
             Spacer(modifier = Modifier.size(28.dp))
-            val artwork = LocalPlayerArtwork.current
-            AnimatedContent(
-                targetState = artwork,
-                transitionSpec = {
-                    (fadeIn(tween(400)) + scaleIn(initialScale = 0.92f, animationSpec = tween(400)))
-                        .togetherWith(fadeOut(tween(400)))
-                },
-                label = "MiniCoverTransition",
+            MiniPlayerCover(
+                artwork = artwork,
+                showPlaceholder = showArtworkPlaceholder,
                 modifier = Modifier.size(28.dp)
                     .onGloballyPositioned { coordinates ->
-                        val bounds = coordinates.boundsInRoot()
                         sheet?.miniArtworkCoordinates = coordinates
                         sheet?.miniLayoutBounds(coordinates)?.let { layoutBounds ->
                             sheet.miniArtworkBounds = layoutBounds
                         }
-                        onCoverBoundsChanged?.invoke(bounds)
                     }
                     .drawWithContent { if (sheet?.sharesArtwork != true) drawContent() }
                     .clip(ContinuousRoundedRectangle(MiniPlayerArtworkCornerRadius)),
-            ) { cover ->
-                if (cover != null) Image(
-                    painter = cover.second,
-                    contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            )
             androidx.compose.animation.AnimatedVisibility(
-                visible = error != null,
+                visible = error != null && !restoring,
                 enter = fadeIn(),
                 exit = fadeOut(),
             ) {
@@ -451,35 +448,118 @@ fun MiniMediaInfo(
             }
         }
 
-        MiniPlayerTrackSwipe(
-            connection = checkNotNull(LocalPlayerConnection.current),
+        MiniPlayerTitles(
             metadata = mediaMetadata,
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 4.dp, end = 6.dp),
-        ) { track, allowMarquee ->
-            Column(verticalArrangement = Arrangement.spacedBy((-1).dp)) {
-                AppleMusicMarqueeText(
-                    text = track.title,
-                    style = LocalTextStyle.current.copy(
-                        fontSize = 13.sp,
-                        letterSpacing = 0.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    edgeWidth = if (allowMarquee) 8.dp else 0.dp,
-                    enabled = marqueeEnabled && allowMarquee,
-                )
-                AppleMusicMarqueeText(
-                    text = track.artists.joinToString { it.name },
-                    style = LocalTextStyle.current.copy(
-                        fontSize = 11.sp,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    edgeWidth = if (allowMarquee) 8.dp else 0.dp,
-                    enabled = marqueeEnabled && allowMarquee,
-                )
+            restoring = restoring,
+            titleStyle = LocalTextStyle.current.copy(
+                fontSize = 13.sp,
+                letterSpacing = 0.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            artistStyle = LocalTextStyle.current.copy(fontSize = 11.sp),
+            marqueeEnabled = marqueeEnabled,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(start = 4.dp, end = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun rememberFirstMiniPlayerArtwork(painter: Painter?): Boolean {
+    var hasLoadedArtwork by remember { mutableStateOf(false) }
+    if (hasLoadedArtwork) return true
+    val ready = when (painter) {
+        is AsyncImagePainter -> key(painter) {
+            painter.state.collectAsState().value is AsyncImagePainter.State.Success
+        }
+        else -> painter != null
+    }
+    SideEffect { if (ready) hasLoadedArtwork = true }
+    return ready
+}
+
+@Composable
+private fun MiniPlayerCover(
+    artwork: Pair<String, Painter>?,
+    showPlaceholder: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedContent(
+        targetState = if (showPlaceholder) null to true else artwork to false,
+        transitionSpec = {
+            (fadeIn(tween(400)) + scaleIn(initialScale = 0.92f, animationSpec = tween(400)))
+                .togetherWith(fadeOut(tween(400)))
+        },
+        label = "MiniCoverTransition",
+        modifier = modifier,
+    ) { (cover, placeholder) ->
+        if (placeholder) {
+            MiniPlayerArtworkPlaceholder()
+        } else if (cover != null) {
+            Image(
+                painter = cover.second,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().testTag("MeiloXMiniPlayerArtwork"),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MiniPlayerArtworkPlaceholder() {
+    val colors = LocalGlassColors.current
+    Box(
+        Modifier.fillMaxSize().background(colors.content.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        SfIcon("music.note", contentDescription = null, size = 16.dp, tint = colors.secondaryContent)
+    }
+}
+
+@Composable
+internal fun MiniPlayerTitles(
+    metadata: MediaMetadata?,
+    restoring: Boolean,
+    titleStyle: TextStyle,
+    artistStyle: TextStyle,
+    marqueeEnabled: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+    lineSpacing: Dp = (-1).dp,
+) {
+    val connection = LocalPlayerConnection.current
+    AnimatedContent(
+        targetState = if (restoring) null to true else metadata to false,
+        contentKey = { (track, loading) -> if (track != null) "track" else if (loading) "loading" else "idle" },
+        contentAlignment = Alignment.CenterStart,
+        transitionSpec = { (fadeIn(tween(180)) togetherWith fadeOut(tween(180))).using(null) },
+        modifier = modifier,
+        label = "MiniPlayerTitles",
+    ) { (track, loading) ->
+        if (track != null && connection != null) {
+            MiniPlayerTrackSwipe(connection, track, Modifier.fillMaxWidth()) { visibleTrack, allowMarquee ->
+                Column(verticalArrangement = Arrangement.spacedBy(lineSpacing)) {
+                    AppleMusicMarqueeText(
+                        text = visibleTrack.title, style = titleStyle, color = color,
+                        edgeWidth = if (allowMarquee) 8.dp else 0.dp,
+                        enabled = marqueeEnabled && allowMarquee,
+                    )
+                    val artists = visibleTrack.artists.joinToString { it.name }
+                    if (artists.isNotBlank()) {
+                        AppleMusicMarqueeText(
+                            text = artists, style = artistStyle, color = color,
+                            edgeWidth = if (allowMarquee) 8.dp else 0.dp,
+                            enabled = marqueeEnabled && allowMarquee,
+                        )
+                    }
+                }
             }
+        } else {
+            Text(
+                stringResource(if (loading) R.string.mini_player_restoring else R.string.landscape_player_not_playing),
+                style = titleStyle, color = color, maxLines = 1,
+            )
         }
     }
 }

@@ -998,6 +998,7 @@
     <string name="musician_podcaster">Podcast 創作者</string>
     <string name="musician_creator">內容創作者</string>
     <string name="landscape_player_not_playing">未在播放</string>
+    <string name="mini_player_restoring">正在載入</string>
     <string name="show_sidebar">顯示側邊欄</string>
     <string name="hide_sidebar">隱藏側邊欄</string>
     <!-- values-zh-rTW/appearance_options.xml -->
