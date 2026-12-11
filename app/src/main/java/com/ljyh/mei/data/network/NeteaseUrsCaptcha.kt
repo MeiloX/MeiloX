@@ -162,6 +162,7 @@ private const val CAPTCHA_ORIGIN = "https://cstaticdun.126.net"
 private const val CAPTCHA_PATH = "/api/v2/mobile.v2.13.5.html"
 private const val ACCOUNT_CAPTCHA_ID = "73a18dc827b24b18ad0783701a75277d"
 private const val ACCOUNT_BRIDGE = "MeiloXAccountCaptcha"
+private const val ACCOUNT_SCRIPT_INTERFACE = "JSInterface"
 
 private fun captchaUrl(id: String): Uri.Builder = Uri.parse(CAPTCHA_ORIGIN + CAPTCHA_PATH)
     .buildUpon()
@@ -185,11 +186,29 @@ private fun accountCaptchaResourceAllowed(url: Uri): Boolean {
     return host.endsWith(".dun.163.com") || host.endsWith(".dun.163yun.com") || host in accountCaptchaHosts
 }
 
+/** Classic bridge for WebView providers without the message/script APIs. */
+internal class AccountCaptchaScriptBridge(
+    private val onLoad: () -> Unit,
+    private val onReady: (Int) -> Unit,
+    private val onFailed: (Int) -> Unit,
+    private val onValidated: (String) -> Unit,
+) {
+    @JavascriptInterface fun onLoad() = onLoad()
+    @JavascriptInterface fun onReady(width: Int, height: Int) = onReady(height)
+    @JavascriptInterface fun onError(error: String) {
+        onFailed(runCatching { JSONObject(error).optInt("code") }.getOrDefault(0))
+    }
+    @JavascriptInterface fun onValidate(result: String, token: String, message: String, next: String) {
+        if (result == "true" && next != "true") onValidated(token)
+    }
+}
+
 /** Owns the isolated verification page embedded by the Compose account alert. */
 internal class AccountCaptchaWebView(context: Context) : WebView(context) {
     private var profileName: String? = null
     private var script: ScriptHandler? = null
     private var listenerInstalled = false
+    private var legacyBridgeInstalled = false
     private var closed = false
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -205,14 +224,22 @@ internal class AccountCaptchaWebView(context: Context) : WebView(context) {
             Log.w("AccountCaptcha", "Verification content failed to load, code=$code")
             onFailed()
         }
+        fun validated(token: String) {
+            if (token.isNotBlank() && token.length <= 8192 && token.none { it.isISOControl() }) onValidated(token)
+        }
         try {
-            check(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-                WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
-                WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE))
-            val name = captchaProfileName(namespace)
-            ProfileStore.getInstance().getOrCreateProfile(name)
-            profileName = name
-            WebViewCompat.setProfile(this, name)
+            // Older WebView providers lack the message/script APIs. Keep the challenge
+            // usable there through the classic JavascriptInterface bridge instead of
+            // failing sign-in at the verification step.
+            val isolatedProfile = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+            val messageBridge = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
+                WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+            if (isolatedProfile) {
+                val name = captchaProfileName(namespace)
+                ProfileStore.getInstance().getOrCreateProfile(name)
+                profileName = name
+                WebViewCompat.setProfile(this, name)
+            }
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -222,6 +249,7 @@ internal class AccountCaptchaWebView(context: Context) : WebView(context) {
             }
             setBackgroundColor(Color.TRANSPARENT)
             val origins = setOf(CAPTCHA_ORIGIN)
+            if (messageBridge) {
             WebViewCompat.addWebMessageListener(this, ACCOUNT_BRIDGE, origins) { _, message, sourceOrigin, isMainFrame, _ ->
                 if (closed || !isMainFrame || sourceOrigin.toString().trimEnd('/') != CAPTCHA_ORIGIN ||
                     message.type != WebMessageCompat.TYPE_STRING
@@ -259,6 +287,18 @@ internal class AccountCaptchaWebView(context: Context) : WebView(context) {
                     }, {once: true});
                 }
             """.trimIndent(), origins)
+            } else {
+                addJavascriptInterface(
+                    AccountCaptchaScriptBridge(
+                        onLoad = { post { if (!closed) evaluateJavascript("popupCaptcha()", null) } },
+                        onReady = { height -> post { if (!closed) onReady(height) } },
+                        onFailed = { code -> post { failed(code) } },
+                        onValidated = { token -> post { if (!closed) validated(token) } },
+                    ),
+                    ACCOUNT_SCRIPT_INTERFACE,
+                )
+                legacyBridgeInstalled = true
+            }
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                     !accountCaptchaResourceAllowed(request.url) || request.isForMainFrame &&
@@ -305,6 +345,7 @@ internal class AccountCaptchaWebView(context: Context) : WebView(context) {
         stopLoading()
         runCatching { script?.remove() }
         if (listenerInstalled) runCatching { WebViewCompat.removeWebMessageListener(this, ACCOUNT_BRIDGE) }
+        if (legacyBridgeInstalled) runCatching { removeJavascriptInterface(ACCOUNT_SCRIPT_INTERFACE) }
         destroy()
         profileName?.let { name -> runCatching { ProfileStore.getInstance().deleteProfile(name) } }
     }
