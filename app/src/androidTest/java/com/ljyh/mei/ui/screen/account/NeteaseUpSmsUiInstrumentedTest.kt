@@ -74,7 +74,7 @@ class NeteaseUpSmsUiInstrumentedTest {
         compose.onNodeWithText(compose.activity.getString(R.string.netease_sms_up_content, body))
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.netease_sms_up_continue))
-            .performScrollTo().assertIsEnabled().performClick()
+            .assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals("sent", outcome(request))
     }
 
