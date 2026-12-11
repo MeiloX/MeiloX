@@ -71,6 +71,8 @@ Programmatic scrolling does not start a user scroll-away session. MeiloX also
 expands after 64 dp of consumed reverse scrolling inside a page, rather than
 requiring the list to cross its top boundary. Small direction changes cancel
 against that accumulated distance.
+Once a list is at the bottom, a fresh upward pull toggles the bar once.
+A page without a scroll range can reveal inherited compact controls.
 
 ## MiniPlayer accessory
 

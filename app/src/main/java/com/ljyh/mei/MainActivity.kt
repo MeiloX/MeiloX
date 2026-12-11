@@ -114,6 +114,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
@@ -162,6 +163,7 @@ import com.ljyh.mei.ui.navigation.MeiloXSearchToolbar
 import com.ljyh.mei.ui.navigation.horizontalBottomBarDimensions
 import com.ljyh.mei.ui.navigation.searchToolbarSurfaceHeight
 import com.ljyh.mei.ui.navigation.rememberMeiloXNavigationScrollState
+import com.ljyh.mei.ui.navigation.bottomChromeReservation
 import com.ljyh.mei.ui.navigation.allowsBottomNavigation
 import com.ljyh.mei.ui.navigation.navigationRoute
 import com.ljyh.mei.ui.navigation.navigationTab
@@ -970,12 +972,38 @@ class MainActivity : ComponentActivity() {
                     val playerDismissed by remember(playerBottomSheetState) {
                         derivedStateOf { playerBottomSheetState.isDismissed }
                     }
-                    val searchResultsBottomPadding = remember(
-                        searchBottomInsets, density, playerDismissed, topBarMode, bottomNavigationReservation, miniPlayerHeight,
-                    ) {
-                        searchBottomInsets.add(
-                            WindowInsets(bottom = (if (topBarMode) 0.dp else bottomNavigationReservation) +
-                                if (playerDismissed) 0.dp else miniPlayerHeight),
+                    val reservedMiniPlayerHeight = if (playerDismissed) 0.dp else miniPlayerHeight
+                    val expandedChromeHeight = bottomChromeReservation(
+                        bottomNavigationSurfaceHeight, reservedMiniPlayerHeight,
+                        compact = false, inline = horizontalBarActive, miniPlayerTravel = miniPlayerVerticalTravel,
+                    )
+                    val compactChromeHeight = bottomChromeReservation(
+                        bottomNavigationSurfaceHeight, reservedMiniPlayerHeight,
+                        compact = true, inline = horizontalBarActive, miniPlayerTravel = miniPlayerVerticalTravel,
+                    )
+                    SideEffect {
+                        navigationScroll.reservationTravelPx = with(density) {
+                            // Round up so the lazy list can clamp to the end even with fractional density.
+                            kotlin.math.ceil((expandedChromeHeight - compactChromeHeight).toPx()).toInt()
+                        }
+                    }
+                    val pageBottomInset = rememberUpdatedState<(String, Density) -> Int> { route, insetDensity ->
+                        val usesBottomSearch = route == Screen.Search.route && !topBarMode
+                        val chromeHeight = when {
+                            usesBottomSearch -> searchToolbarResultsSpace + reservedMiniPlayerHeight
+                            topBarMode || !allowsBottomNavigation(route) -> reservedMiniPlayerHeight
+                            navigationScroll.reservationCompact -> compactChromeHeight
+                            else -> expandedChromeHeight
+                        }
+                        val margin = if (usesBottomSearch) searchBottomInsets else bottomControlInsets
+                        val systemBottom = pageWindowInsets.getBottom(insetDensity)
+                        if (chromeHeight > 0.dp) {
+                            maxOf(systemBottom, margin.getBottom(insetDensity) + with(insetDensity) { chromeHeight.roundToPx() })
+                        } else systemBottom
+                    }
+                    val searchResultsBottomPadding = remember(pageBottomInset, density) {
+                        playerAwareWindowInsetsForRoute(
+                            Screen.Search.route, WindowInsets(0, 0, 0, 0), pageBottomInset,
                         ).asPaddingValues(density)
                     }
                     val pageDarkAppearance = currentEntry?.let { pageAppearanceOverrides[it.contentKey]?.second }
@@ -1412,15 +1440,6 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     val windowsInsetsState = rememberUpdatedState(windowsInsets)
-                                    val bottomInsetState = rememberUpdatedState(bottomInset)
-                                    val navigationBottomMarginState = rememberUpdatedState(navigationBottomMargin)
-                                    val navigationBarExpandedState = rememberUpdatedState(navigationBarExpanded)
-                                    val playerDismissedState = rememberUpdatedState(playerDismissed)
-                                    val bottomNavigationReservationState = rememberUpdatedState(
-                                        if (topBarMode) 0.dp else bottomNavigationReservation,
-                                    )
-                                    val inlineNavigationHeightState = rememberUpdatedState(horizontalBar?.height)
-                                    val miniPlayerHeightState = rememberUpdatedState(miniPlayerHeight)
                                     val landscapeSearchHeaderOffset = rememberUpdatedState(
                                         if (landscapeTopSearchOverlay) searchToolbarResultsSpace +
                                             com.ljyh.mei.constants.LandscapeSearchTopAdjustment else 0.dp,
@@ -1437,13 +1456,7 @@ class MainActivity : ComponentActivity() {
                                         playerBottomSheetState,
                                         currentNavigationItems,
                                         windowsInsetsState,
-                                        bottomInsetState,
-                                        navigationBottomMarginState,
-                                        navigationBarExpandedState,
-                                        playerDismissedState,
-                                        bottomNavigationReservationState,
-                                        inlineNavigationHeightState,
-                                        miniPlayerHeightState,
+                                        pageBottomInset,
                                         landscapeSearchHeaderOffset,
                                         imeInsetsState,
                                     ) {
@@ -1470,34 +1483,11 @@ class MainActivity : ComponentActivity() {
                                                         if (isCurrent) entryTopAppBarScrollBehavior.state.resetHeightOffset()
                                                     }
                                                 }
-                                                val currentBottomInset = bottomInsetState.value
-                                                val currentNavBottomMargin = navigationBottomMarginState.value
-                                                val currentNavBarExpanded = navigationBarExpandedState.value
-                                                val currentPlayerDismissed = playerDismissedState.value
-                                                val currentBottomNavigationReservation = bottomNavigationReservationState.value
-                                                val currentInlineNavigationHeight = inlineNavigationHeightState.value
-                                                val currentMiniPlayerHeight = miniPlayerHeightState.value
                                                 val entryPlayerAwareWindowInsets = remember(
-                                                    meiRoute.route,
-                                                    currentBottomInset,
-                                                    currentNavBottomMargin,
-                                                    currentNavBarExpanded,
-                                                    currentPlayerDismissed,
-                                                    entryWindowInsets,
-                                                    currentBottomNavigationReservation,
-                                                    currentInlineNavigationHeight,
-                                                    currentMiniPlayerHeight,
+                                                    meiRoute.route, entryWindowInsets, pageBottomInset,
                                                 ) {
                                                     playerAwareWindowInsetsForRoute(
-                                                        route = meiRoute.route,
-                                                        bottomNavigationReservation = currentBottomNavigationReservation,
-                                                        inlineNavigationHeight = currentInlineNavigationHeight,
-                                                        miniPlayerHeight = currentMiniPlayerHeight,
-                                                        navigationBarVisible = currentNavBarExpanded,
-                                                        playerDismissed = currentPlayerDismissed,
-                                                        windowsInsets = entryWindowInsets,
-                                                        bottomInset = currentBottomInset,
-                                                        navigationBottomMargin = currentNavBottomMargin,
+                                                        meiRoute.route, entryWindowInsets, pageBottomInset,
                                                     )
                                                 }
                                                 CompositionLocalProvider(
@@ -2165,29 +2155,10 @@ private fun AnimatedBottomNavigationRow(
 
 private fun playerAwareWindowInsetsForRoute(
     route: String,
-    bottomNavigationReservation: Dp,
-    inlineNavigationHeight: Dp?,
-    miniPlayerHeight: Dp,
-    navigationBarVisible: Boolean,
-    playerDismissed: Boolean,
     windowsInsets: WindowInsets,
-    bottomInset: Dp,
-    navigationBottomMargin: Dp,
-): WindowInsets {
-    val allowsBottomBar = allowsBottomNavigation(route)
-    val bottom = if (inlineNavigationHeight != null && allowsBottomBar) {
-        navigationBottomMargin + inlineNavigationHeight
-    } else {
-        val allowsNavigationBar = allowsBottomBar || route == Screen.Search.route
-        val baseInset = if (allowsNavigationBar || !playerDismissed) navigationBottomMargin else bottomInset
-        val reservesExpandedNavigation = navigationBarVisible || route == Screen.Setting.route
-        val navigationInset = if (allowsNavigationBar && reservesExpandedNavigation) bottomNavigationReservation else 0.dp
-        val playerInset = if (!playerDismissed || route == Screen.Setting.route) miniPlayerHeight else 0.dp
-        baseInset + navigationInset + playerInset
-    }
-    return windowsInsets
-        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)
-        .add(WindowInsets(top = 0.dp, bottom = bottom))
+    bottomInset: State<(String, Density) -> Int>,
+): WindowInsets = object : WindowInsets by windowsInsets {
+    override fun getBottom(density: Density): Int = bottomInset.value(route, density)
 }
 
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.usesTabMotion(): Boolean =

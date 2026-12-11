@@ -6,6 +6,7 @@ import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.Shader
 import android.os.Build
 import com.ljyh.mei.ui.local.LocalPlayerAwareWindowInsets
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.ScrollableState
@@ -40,6 +41,8 @@ import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.scaffold.*
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioToolbarDefaults
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import com.ljyh.mei.ui.screen.playlist.component.LocalPlaylistLocateHost
 import com.ljyh.mei.ui.screen.playlist.component.LocalPlaylistLocateOwner
 
@@ -49,7 +52,40 @@ internal class MeiloXPageHeader {
     var historyTitle by mutableStateOf("")
     var backHistoryEnabled by mutableStateOf(false)
     var viewport by mutableStateOf<BottomNavigationViewport?>(null)
+    val bottomRebound = PageBottomRebound()
     var mounted = 0
+}
+
+internal class PageBottomRebound {
+    private var rebound by mutableStateOf<Rebound?>(null)
+
+    fun start(measuredShift: () -> Float?) {
+        rebound = Rebound(rebound?.translation ?: 0f, measuredShift)
+    }
+
+    fun clear() {
+        rebound = null
+    }
+
+    @Composable
+    fun modifier(): Modifier {
+        val current = rebound ?: return Modifier
+        LaunchedEffect(current) {
+            // Freeze the measured correction after the one layout pass that changes the padding.
+            current.shift = snapshotFlow { current.measuredShift() }.filterNotNull().first()
+            if (current.translation != 0f) current.progress.animateTo(0f, nativeNavigationSpring(response = .3f))
+            if (rebound === current) clear()
+        }
+        return Modifier.graphicsLayer { translationY = current.translation }
+    }
+
+    private class Rebound(val previousTranslation: Float, val measuredShift: () -> Float?) {
+        val progress = Animatable(1f)
+        var shift by mutableStateOf<Float?>(null)
+        // The layer compensates for the new item positions as soon as the list measures them.
+        val translation: Float
+            get() = (previousTranslation + (shift ?: measuredShift() ?: 0f)) * progress.value
+    }
 }
 
 internal class MeiloXPageHeaders {
@@ -140,7 +176,8 @@ fun MeiloXStandalonePageScope(content: @Composable () -> Unit) {
 
 @Composable
 internal fun registerMeiloXNavigationViewport(listState: LazyListState) {
-    val viewport = remember(listState) {
+    val rebound = LocalMeiloXPageHeader.current?.bottomRebound
+    val viewport = remember(listState, rebound) {
         object : BottomNavigationViewport {
             override val rangePx: Float get() = listState.scrollIndicatorState?.let {
                 (it.contentSize - it.viewportSize).coerceAtLeast(0).toFloat()
@@ -151,6 +188,25 @@ internal fun registerMeiloXNavigationViewport(listState: LazyListState) {
             override val atStart: Boolean get() = !listState.canScrollBackward
             override val atEnd: Boolean get() = !listState.canScrollForward
             override val isScrolling: Boolean get() = listState.isScrollInProgress
+
+            override fun reanchorAtEnd(paddingDeltaPx: Int) {
+                if (rebound == null) return
+                val before = listState.layoutInfo
+                if (before.reverseLayout) return
+                val anchor = before.visibleItemsInfo.maxByOrNull { it.index } ?: return
+                rebound.start {
+                    val after = listState.layoutInfo
+                    if (after.afterContentPadding == before.afterContentPadding) null
+                    else after.visibleItemsInfo.firstOrNull { it.key == anchor.key }
+                        ?.let { (anchor.offset - it.offset).toFloat() } ?: 0f
+                }
+                // Less padding clamps the current position to the end. More padding extends it.
+                if (paddingDeltaPx > 0) {
+                    listState.requestScrollToItem(
+                        listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset + paddingDeltaPx,
+                    )
+                }
+            }
         }
     }
     registerMeiloXNavigationViewport(viewport)
@@ -158,7 +214,8 @@ internal fun registerMeiloXNavigationViewport(listState: LazyListState) {
 
 @Composable
 internal fun registerMeiloXNavigationViewport(gridState: LazyGridState) {
-    val viewport = remember(gridState) {
+    val rebound = LocalMeiloXPageHeader.current?.bottomRebound
+    val viewport = remember(gridState, rebound) {
         object : BottomNavigationViewport {
             override val rangePx: Float get() = gridState.scrollIndicatorState?.let {
                 (it.contentSize - it.viewportSize).coerceAtLeast(0).toFloat()
@@ -169,6 +226,24 @@ internal fun registerMeiloXNavigationViewport(gridState: LazyGridState) {
             override val atStart: Boolean get() = !gridState.canScrollBackward
             override val atEnd: Boolean get() = !gridState.canScrollForward
             override val isScrolling: Boolean get() = gridState.isScrollInProgress
+
+            override fun reanchorAtEnd(paddingDeltaPx: Int) {
+                if (rebound == null) return
+                val before = gridState.layoutInfo
+                if (before.reverseLayout) return
+                val anchor = before.visibleItemsInfo.maxByOrNull { it.index } ?: return
+                rebound.start {
+                    val after = gridState.layoutInfo
+                    if (after.afterContentPadding == before.afterContentPadding) null
+                    else after.visibleItemsInfo.firstOrNull { it.key == anchor.key }
+                        ?.let { (anchor.offset.y - it.offset.y).toFloat() } ?: 0f
+                }
+                if (paddingDeltaPx > 0) {
+                    gridState.requestScrollToItem(
+                        gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset + paddingDeltaPx,
+                    )
+                }
+            }
         }
     }
     registerMeiloXNavigationViewport(viewport)
@@ -180,7 +255,10 @@ private fun registerMeiloXNavigationViewport(viewport: BottomNavigationViewport)
     DisposableEffect(header, viewport) {
         header?.viewport = viewport
         onDispose {
-            if (header != null && header.viewport === viewport) header.viewport = null
+            if (header != null && header.viewport === viewport) {
+                header.viewport = null
+                header.bottomRebound.clear()
+            }
         }
     }
 }
@@ -390,7 +468,12 @@ fun MeiloXPinnedPage(
             modifier = modifier,
             backgroundColor = backgroundColor ?: colors.groupedBackground,
             backgroundBrush = backgroundBrush, background = background,
-            content = pageContent,
+            content = { insets ->
+                Box(Modifier.fillMaxSize().then(header?.bottomRebound?.modifier() ?: Modifier)) {
+                    content(insets)
+                }
+                if (scrollBarState != null) PageScrollBar(scrollBarState, insets)
+            },
         )
     }
     if (header == null) {
