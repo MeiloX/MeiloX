@@ -6,7 +6,7 @@ import org.junit.Test
 class NeteaseAndroidClientProfileTest {
     @Test fun nativeDeviceAndSecuritySdksUseThePinnedVendorIdentity() {
         assertEquals(
-            "NeteaseMusic/9.6.36.261125145047(9006036);Dalvik/2.1.0",
+            "NeteaseMusic/9.6.43.261210174633(9006043);Dalvik/2.1.0",
             NeteaseAndroidClientProfile.USER_AGENT_PREFIX,
         )
         assertEquals(NeteaseLoginSecurity.OFFICIAL_VERSION_NAME, NeteaseAndroidClientProfile.APP_VERSION)
