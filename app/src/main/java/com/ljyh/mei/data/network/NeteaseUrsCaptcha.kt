@@ -188,18 +188,18 @@ private fun accountCaptchaResourceAllowed(url: Uri): Boolean {
 
 /** Classic bridge for WebView providers without the message/script APIs. */
 internal class AccountCaptchaScriptBridge(
-    private val onLoad: () -> Unit,
-    private val onReady: (Int) -> Unit,
-    private val onFailed: (Int) -> Unit,
-    private val onValidated: (String) -> Unit,
+    private val loadAction: () -> Unit,
+    private val readyAction: (Int) -> Unit,
+    private val failedAction: (Int) -> Unit,
+    private val validatedAction: (String) -> Unit,
 ) {
-    @JavascriptInterface fun onLoad() = onLoad()
-    @JavascriptInterface fun onReady(width: Int, height: Int) = onReady(height)
-    @JavascriptInterface fun onError(error: String) {
-        onFailed(runCatching { JSONObject(error).optInt("code") }.getOrDefault(0))
+    @JavascriptInterface fun onLoad(): Unit = loadAction()
+    @JavascriptInterface fun onReady(width: Int, height: Int): Unit = readyAction(height)
+    @JavascriptInterface fun onError(error: String): Unit {
+        failedAction(runCatching { JSONObject(error).optInt("code") }.getOrDefault(0))
     }
-    @JavascriptInterface fun onValidate(result: String, token: String, message: String, next: String) {
-        if (result == "true" && next != "true") onValidated(token)
+    @JavascriptInterface fun onValidate(result: String, token: String, message: String, next: String): Unit {
+        if (result == "true" && next != "true") validatedAction(token)
     }
 }
 
@@ -290,10 +290,10 @@ internal class AccountCaptchaWebView(context: Context) : WebView(context) {
             } else {
                 addJavascriptInterface(
                     AccountCaptchaScriptBridge(
-                        onLoad = { post { if (!closed) evaluateJavascript("popupCaptcha()", null) } },
-                        onReady = { height -> post { if (!closed) onReady(height) } },
-                        onFailed = { code -> post { failed(code) } },
-                        onValidated = { token -> post { if (!closed) validated(token) } },
+                        loadAction = { post { if (!closed) evaluateJavascript("popupCaptcha()", null) } },
+                        readyAction = { height -> post { if (!closed) onReady(height) } },
+                        failedAction = { code -> post { failed(code) } },
+                        validatedAction = { token -> post { if (!closed) validated(token) } },
                     ),
                     ACCOUNT_SCRIPT_INTERFACE,
                 )
