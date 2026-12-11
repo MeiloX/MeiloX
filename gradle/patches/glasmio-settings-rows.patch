@@ -1,7 +1,7 @@
 diff --git a/glasmio-preference/src/main/java/io/github/neoruaa/glasmio/preference/Preference.kt b/glasmio-preference/src/main/java/io/github/neoruaa/glasmio/preference/Preference.kt
 --- a/glasmio-preference/src/main/java/io/github/neoruaa/glasmio/preference/Preference.kt
 +++ b/glasmio-preference/src/main/java/io/github/neoruaa/glasmio/preference/Preference.kt
-@@ -23,9 +23,12 @@ import io.github.neoruaa.glasmio.core.IosTypography
+@@ -23,10 +23,13 @@ import io.github.neoruaa.glasmio.core.IosTypography
  import io.github.neoruaa.glasmio.core.LocalGlassColors
  import io.github.neoruaa.glasmio.icons.SfIcon
  import androidx.compose.ui.Modifier
@@ -10,11 +10,12 @@ diff --git a/glasmio-preference/src/main/java/io/github/neoruaa/glasmio/preferen
  import androidx.compose.ui.text.TextRange
  import androidx.compose.ui.text.input.TextFieldValue
  import androidx.compose.ui.unit.dp
+ import kotlin.enums.enumEntries
 +import kotlin.math.ceil
+
  @Composable
  fun GlasmioPreferenceEntry(
-     modifier: Modifier = Modifier,
-@@ -39,7 +42,17 @@ fun GlasmioPreferenceEntry(
+@@ -41,7 +44,17 @@ fun GlasmioPreferenceEntry(
      showTopSeparator: Boolean = true,
  ) {
      val colors = LocalGlassColors.current
@@ -33,7 +34,7 @@ diff --git a/glasmio-preference/src/main/java/io/github/neoruaa/glasmio/preferen
      GlasmioOptionRow(
          modifier = modifier
              .fillMaxWidth()
-@@ -48,7 +61,9 @@ fun GlasmioPreferenceEntry(
+@@ -50,7 +63,9 @@ fun GlasmioPreferenceEntry(
          contentAlpha = if (isEnabled) 1f else 0.5f,
          showTopSeparator = showTopSeparator,
          icon = icon,
@@ -44,7 +45,7 @@ diff --git a/glasmio-preference/src/main/java/io/github/neoruaa/glasmio/preferen
          labels = {
              ProvideTextStyle(IosTypography.body) {
                  title()
-@@ -186,6 +201,8 @@ fun GlasmioSwitchPreference(
+@@ -188,6 +203,8 @@ fun GlasmioSwitchPreference(
      showTopSeparator: Boolean = true,
      rowClickable: Boolean = false,
      switchContentDescription: String? = null,
@@ -53,7 +54,7 @@ diff --git a/glasmio-preference/src/main/java/io/github/neoruaa/glasmio/preferen
  ) {
      GlasmioPreferenceEntry(
          modifier = modifier,
-@@ -197,8 +214,9 @@ fun GlasmioSwitchPreference(
+@@ -199,8 +216,9 @@ fun GlasmioSwitchPreference(
                  checked = checked,
                  onCheckedChange = onCheckedChange,
                  enabled = isEnabled,
@@ -76,19 +77,19 @@ diff --git a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/GlassControls
  import androidx.compose.ui.graphics.compositeOver
  import androidx.compose.ui.graphics.graphicsLayer
  import androidx.compose.ui.graphics.lerp as colorLerp
-@@ -446,7 +447,11 @@ fun GlasmioSlider(
-                     // Place the lens before it records the backdrop for this position.
-                     IntOffset(((trackWidth - thumbWidthPx) * progress()).fastRoundToInt(), 0)
-                 }
--                .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-+                .graphicsLayer {
-+                    alpha = if (enabled) 1f else 0.45f
-+                    // Group opacity allocates a layer; keep the lens shadow outside the thumb bounds.
-+                    outsets = if (enabled) LayerOutsets.Zero else LayerOutsets(16.dp, 16.dp, 16.dp, 16.dp)
-+                }
-                 .size(width = 37.dp, height = 24.dp)
-                 .nativeControlLensGeometry(
-                     NativeControlLensStyle.SliderThumb,
+@@ -458,7 +459,11 @@ fun GlasmioSlider(
+                         // Place the lens before it records the backdrop for this position.
+                         IntOffset(((trackWidth - thumbWidthPx) * progress()).fastRoundToInt(), 0)
+                     }
+-                    .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
++                    .graphicsLayer {
++                        alpha = if (enabled) 1f else 0.45f
++                        // Group opacity allocates a layer; keep the lens shadow outside the thumb bounds.
++                        outsets = if (enabled) LayerOutsets.Zero else LayerOutsets(16.dp, 16.dp, 16.dp, 16.dp)
++                    }
+                     .size(width = 37.dp, height = 24.dp)
+                     .nativeControlLensGeometry(
+                         NativeControlLensStyle.SliderThumb,
 diff --git a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosReorderableGroup.kt b/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosReorderableGroup.kt
 --- a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosReorderableGroup.kt
 +++ b/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosReorderableGroup.kt
@@ -100,11 +101,12 @@ diff --git a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosReorderabl
  import androidx.compose.runtime.withFrameNanos
  import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
-@@ -37,10 +38,13 @@ import androidx.compose.ui.semantics.customActions
+@@ -36,11 +37,14 @@ import androidx.compose.ui.semantics.contentDescription
+ import androidx.compose.ui.semantics.customActions
  import androidx.compose.ui.semantics.role
  import androidx.compose.ui.semantics.semantics
- import androidx.compose.ui.unit.dp
 +import androidx.compose.ui.unit.LayoutDirection
+ import androidx.compose.ui.unit.dp
  import androidx.compose.ui.unit.sp
  import sh.calvin.reorderable.ReorderableColumn
  import kotlin.math.abs

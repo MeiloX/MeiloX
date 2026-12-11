@@ -593,6 +593,7 @@
     <string name="pc_qr_login_flashlight">Flashlight</string>
     <string name="pc_qr_login_invalid_qr">This is not a NetEase Cloud Music website or desktop app sign-in QR code</string>
     <string name="pc_qr_login_expired">The QR code has expired. Refresh it on your computer and scan again.</string>
+    <string name="pc_qr_login_verification_required">Complete security verification in the official app, then scan a new QR code.</string>
     <string name="pc_qr_login_request_failed">Could not contact NetEase Cloud Music. Check your network and try again.</string>
     <string name="pc_qr_login_cancel_failed">The cancellation could not be sent. No sign-in was authorized, and the QR code will expire automatically.</string>
     <string name="pc_qr_login_camera_error">Could not start the camera</string>

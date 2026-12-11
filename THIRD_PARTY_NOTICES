@@ -100,13 +100,14 @@ The private login compatibility paths use device, WatchMan and URS JNI
 bindings, ARM64 native runtimes (`libnesdk.so`, `libnetmobsec-4.4.7.so`,
 `libnetdev-1.0.0.so`, `libcaesarson.so`, `libursandroidunity.so`, and
 `libnedat.so`) and URS assets (`key_*.dat`, `app_sign_private.dat`,
-`device_info_public.dat`, `error_log_public.dat`,
-and `netease_official_signing_certificate.der`) from the NetEase Cloud Music
-Android app. The bundled runtimes and assets match version 9.6.36. The
-ARM64 `libAegisSDK.so` comes from the dynamic library archive listed in that
-release. These are proprietary NetEase components included only for private
-interoperability testing. Public distribution requires removing them or
-obtaining a separate license.
+`device_info_public.dat`, and `error_log_public.dat`) from the NetEase Cloud
+Music Android app. These runtimes and URS assets are byte-identical to the
+copies in the signed 9.6.43 base APK, and
+`netease_official_signing_certificate.der` matches that APK's signing
+certificate. The ARM64 `libAegisSDK.so` remains from the dynamic library
+archive listed in the 9.6.36 release. These are proprietary NetEase components
+included only for private interoperability testing. Public distribution
+requires removing them or obtaining a separate license.
 
 Bouncy Castle
 -------------

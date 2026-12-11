@@ -78,4 +78,11 @@ class PcQrLoginTest {
         assertEquals("login-failed", map(IllegalStateException("UNAVAILABLE"), sms = false))
     }
 
+    @Test fun qrLoginDistinguishesVerificationFromExpiryAndNetworkErrors() {
+        val verification = SourceException(SourceErrorCode.VERIFICATION_REQUIRED).asPcQrLoginError()
+        assertEquals(PcQrLoginErrorKind.VerificationRequired, verification.kind)
+        assertNull(verification.message)
+        assertEquals(PcQrLoginErrorKind.Expired, SourceException(SourceErrorCode.AUTH_EXPIRED).asPcQrLoginError().kind)
+        assertEquals(PcQrLoginErrorKind.Request, SourceException(SourceErrorCode.NETWORK).asPcQrLoginError().kind)
+    }
 }

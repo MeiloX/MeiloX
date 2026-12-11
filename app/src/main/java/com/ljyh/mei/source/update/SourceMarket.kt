@@ -2,8 +2,10 @@ package com.ljyh.mei.source.update
 
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
+import com.ljyh.mei.source.api.ProviderIds
 import com.ljyh.mei.source.api.SourceErrorCode
 import com.ljyh.mei.source.api.SourceException
+import com.ljyh.mei.source.script.BundledSourceProvisioner
 import com.ljyh.mei.source.script.PluginManifest
 import java.io.StringReader
 import java.net.URI
@@ -41,9 +43,13 @@ data class SourceMarketEntry(
 internal fun isOfficialSourceRepository(repository: String): Boolean =
     SourceMarketIndex.repositoryPartsOrNull(repository)?.first.equals("MeiloX", ignoreCase = true)
 
+private const val NETEASE_REPOSITORY = "https://github.com/MeiloX/MeiloX-Netease-Source"
+private const val NETEASE_LEGACY_PACKAGE_PATH = "netease.meisource"
+
 private fun transferredRepository(packageId: String, providerId: String, path: String): String? = when {
-    packageId == "org.meilox.source.netease" && providerId == "netease" && path == "netease.meisource" ->
-        "https://github.com/MeiloX/MeiloX-Netease-Source"
+    packageId == BundledSourceProvisioner.NETEASE_ID && providerId == ProviderIds.NETEASE &&
+        (path == NETEASE_LEGACY_PACKAGE_PATH || path == BundledSourceProvisioner.NETEASE_MARKET_PACKAGE_PATH) ->
+        NETEASE_REPOSITORY
     packageId == "org.meilox.qqmusic" && providerId == "qqmusic" && path == "qq-music.meisource" ->
         "https://github.com/MeiloX/MeiloX-QQMusic-Source"
     else -> null
@@ -52,8 +58,20 @@ private fun transferredRepository(packageId: String, providerId: String, path: S
 private fun SourceMarketListing.canonicalListing(): SourceMarketListing {
     val canonical = transferredRepository(packageId, providerId, packagePath) ?: return this
     val previous = canonical.replace("/MeiloX/", "/NEORUAA/")
-    return if (repository.equals(previous, true) || repository.equals(canonical, true)) copy(repository = canonical) else this
+    if (!repository.equals(previous, true) && !repository.equals(canonical, true)) return this
+    // Keep the shared index compatible with shipped hosts while resolving this build's matching source.
+    val path = if (canonical == NETEASE_REPOSITORY && apiVersion == 2 && packagePath == NETEASE_LEGACY_PACKAGE_PATH) {
+        BundledSourceProvisioner.NETEASE_MARKET_PACKAGE_PATH
+    } else packagePath
+    return copy(repository = canonical, packagePath = path)
 }
+
+internal val SourceMarketListing.pinnedPackageDigest: String?
+    get() = BundledSourceProvisioner.NETEASE_SHA256.takeIf {
+        apiVersion == 2 && repository == NETEASE_REPOSITORY &&
+            packagePath == BundledSourceProvisioner.NETEASE_MARKET_PACKAGE_PATH &&
+            transferredRepository(packageId, providerId, packagePath) == NETEASE_REPOSITORY
+    }
 
 private fun inferPackagePath(url: String): String = runCatching {
     URI(url).rawPath.removePrefix("/").split('/').drop(3).joinToString("/")
@@ -187,9 +205,11 @@ internal object SourceMarketIndex {
     }
 
     fun validate(entry: SourceMarketEntry) {
-        validate(SourceMarketListing(entry.packageId, entry.providerId, entry.name, entry.repository, entry.packagePath, entry.apiVersion))
+        val listing = SourceMarketListing(entry.packageId, entry.providerId, entry.name, entry.repository, entry.packagePath, entry.apiVersion)
+        validate(listing)
         require(SourceVersion.parse(entry.version) != null && entry.version.length <= 50)
         require(Regex("[a-f0-9]{64}").matches(entry.sha256) && entry.sha256.any { it != '0' })
+        listing.pinnedPackageDigest?.let { require(entry.sha256 == it) }
         val (owner, name) = repositoryParts(entry.repository)
         val url = URI(entry.packageUrl)
         require(url.scheme == "https" && url.rawAuthority == "raw.githubusercontent.com" && url.rawQuery == null && url.rawFragment == null)
