@@ -45,12 +45,18 @@ internal object SourceNativeSdk {
                     state.networkAllowed = isActive
                     try {
                     val identity = config["deviceId"].orEmpty().ifBlank {
-                        state.deviceId ?: NeteaseOfficialDeviceId.create(state.context, state.localId).encoded.also { state.deviceId = it }
+                        state.deviceId ?: runCatching { NeteaseOfficialDeviceId.create(state.context, state.localId).encoded }
+                            .getOrElse { state.localId }.also { state.deviceId = it }
                     }
-                    val yd = state.sdk.prepareForPcQrLogin()
-                    val check = state.sdk.pcQrCheckToken()
-                    val antiCheat = state.sdk.freshCheckToken()
-                    val cookies = state.sdk.securityCookies()
+                    // The official client still sends a sign-in when the vendor SDK cannot
+                    // mint a token (empty checkToken plus its "yidun_token_missing" report)
+                    // and lets the service decide. Degrade the same way instead of failing
+                    // before the request exists.
+                    val yd = runCatching { state.sdk.prepareForPcQrLogin() }.getOrDefault("")
+                    val check = runCatching { state.sdk.pcQrCheckToken() }.getOrDefault("")
+                    val antiCheat = runCatching { state.sdk.freshCheckToken() }.getOrDefault("")
+                    val cookies = runCatching { state.sdk.securityCookies() }
+                        .getOrElse { NeteaseSecurityCookies(nmcid = "", nmdi = "", nmtid = "") }
                     JsonObject().apply {
                         addProperty("deviceId", identity)
                         addProperty("sDeviceId", config["sDeviceId"].orEmpty())
