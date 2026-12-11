@@ -1,5 +1,6 @@
 package com.ljyh.mei.ui.component.player.component.sheet
 
+import com.ljyh.mei.ui.component.sheet.SheetCardGroupSpacing
 import com.ljyh.mei.ui.component.sheet.MeiloXBottomSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -194,7 +195,7 @@ fun MoreActionsSheet(
                 end = 16.dp,
                 bottom = sheetPadding.calculateBottomPadding() + 16.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(SheetCardGroupSpacing),
         ) {
             if (draft == null && connection != null && onChoosePrivateFmScene != null) {
                 item(key = "private-fm-mode") {

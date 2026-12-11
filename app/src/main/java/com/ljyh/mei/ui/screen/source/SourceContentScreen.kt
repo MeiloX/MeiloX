@@ -1,5 +1,6 @@
 package com.ljyh.mei.ui.screen.source
 
+import com.ljyh.mei.ui.component.sheet.SheetCardGroupSpacing
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -1195,7 +1196,8 @@ private fun SourcePlaylistPicker(
     } else onDismiss
     val rows: LazyListScope.() -> Unit = {
         if (canCreate) item("create-playlist") {
-            GlasmioGroupedList(Modifier.padding(top = if (asSheet) 0.dp else 10.dp, bottom = 24.dp)) {
+            GlasmioGroupedList(Modifier.padding(top = if (asSheet) 0.dp else 10.dp,
+                bottom = if (asSheet) SheetCardGroupSpacing else 24.dp)) {
                 GlasmioListRow(stringResource(R.string.create_playlist_title), systemName = "plus.circle",
                     modifier = if (asSheet) Modifier.playlistPickerCellContrast() else Modifier,
                     showTopSeparator = false, enabled = !busy && !pickerState.loading && pickerState.account != null,

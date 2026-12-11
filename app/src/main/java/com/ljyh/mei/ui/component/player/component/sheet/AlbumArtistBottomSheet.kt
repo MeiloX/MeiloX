@@ -1,9 +1,11 @@
 package com.ljyh.mei.ui.component.player.component.sheet
 
+import com.ljyh.mei.ui.component.sheet.SheetCardGroupSpacing
 import com.ljyh.mei.ui.component.sheet.MeiloXBottomSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -108,7 +110,7 @@ fun AlbumArtistBottomSheet(
                 }
             }
             if (navigableArtists.isNotEmpty()) {
-                item { GlasmioSectionTitle("歌手") }
+                item { GlasmioSectionTitle("歌手", modifier = Modifier.padding(top = SheetCardGroupSpacing - 8.dp)) }
                 item {
                     GlasmioGroupedList {
                         navigableArtists.forEachIndexed { index, artist ->

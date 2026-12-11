@@ -1,5 +1,8 @@
 package com.ljyh.mei.ui.screen.main.library.component
 
+import io.github.neoruaa.glasmio.glass.GlassEmphasis
+import com.ljyh.mei.ui.component.sheet.MeiloXSheetFooterLayout
+import com.ljyh.mei.ui.component.sheet.SheetCardGroupSpacing
 import com.ljyh.mei.ui.component.sheet.MeiloXBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import com.ljyh.mei.ui.component.sheet.rememberMeiloXSheetDismissal
@@ -468,7 +471,7 @@ private fun LocalFileInfo(song: Song, onDismiss: () -> Unit) {
                 start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
                 bottom = padding.calculateBottomPadding() + 16.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(SheetCardGroupSpacing),
         ) {
             item { Text(song.artist.joinToString(" / "), style = IosTypography.subheadline, color = colors.secondaryContent) }
             item {
@@ -519,43 +522,43 @@ private fun LocalMatchSheet(viewModel: LocalLibraryViewModel) {
         },
     ) {
         val colors = LocalGlassColors.current
-        val padding = LocalGlasmioSheetContentPadding.current
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item {
-                Text(stringResource(R.string.local_library_match_hint), style = IosTypography.subheadline, color = colors.secondaryContent)
-            }
-            item {
-                GlasmioSearchBar(query = query, onQueryChange = { query = it }, active = searchActive, onActiveChange = { searchActive = it }, onClose = { searchActive = false; focus.clearFocus() },
-                    placeholder = stringResource(R.string.search_bar_search), closeContentDescription = stringResource(R.string.cancel),
-                    onSearch = { searchActive = false; focus.clearFocus(); viewModel.searchMatches(query.text) }, modifier = Modifier.fillMaxWidth())
-            }
-            if (displayState.isSearching || displayState.isApplying) item {
-                LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = colors.accent, trackColor = colors.separator)
-            }
-            displayState.error?.let { error -> item { Text(error, color = colors.destructive, style = IosTypography.subheadline) } }
-            item {
-                GlasmioGroupedList {
-                    displayState.candidates.forEachIndexed { index, result ->
-                        GlasmioListRow(title = result.title, subtitle = result.artists.joinToString(" / ") { it.name }, detail = formatLocalDuration(result.duration), showTopSeparator = index > 0,
-                            leading = { AsyncImage(result.coverUrl, null, Modifier.size(44.dp).clip(ContinuousRoundedRectangle(10.dp)), contentScale = ContentScale.Crop) },
-                            onClick = if (state.song == null || displayState.isApplying) null else ({ searchActive = false; focus.clearFocus(); candidate = result }))
-                    }
-                    if (!displayState.isSearching && displayState.candidates.isEmpty() && displayState.error == null) {
-                        Text(stringResource(R.string.local_library_no_matches), modifier = Modifier.padding(20.dp), style = IosTypography.subheadline, color = colors.secondaryContent)
-                    }
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().padding(bottom = padding.calculateBottomPadding()).padding(16.dp)) {
-            GlasmioButton(onClick = { searchActive = false; focus.clearFocus(); viewModel.searchMatches(query.text) }, enabled = state.song != null && !state.isSearching && !state.isApplying && query.text.isNotBlank(), modifier = Modifier.fillMaxWidth(), size = GlasmioButtonSize.Large) {
+        MeiloXSheetFooterLayout(footer = {
+            GlasmioButton(onClick = { searchActive = false; focus.clearFocus(); viewModel.searchMatches(query.text) }, enabled = state.song != null && !state.isSearching && !state.isApplying && query.text.isNotBlank(), modifier = Modifier.fillMaxWidth(), size = GlasmioButtonSize.Large, emphasis = GlassEmphasis.Prominent) {
                 SfIcon("magnifyingglass", null, size = 17.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.search_bar_search))
+            }
+        }) { padding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = padding,
+                verticalArrangement = Arrangement.spacedBy(SheetCardGroupSpacing),
+            ) {
+                item {
+                    Text(stringResource(R.string.local_library_match_hint), style = IosTypography.subheadline, color = colors.secondaryContent)
+                }
+                item {
+                    GlasmioSearchBar(query = query, onQueryChange = { query = it }, active = searchActive, onActiveChange = { searchActive = it }, onClose = { searchActive = false; focus.clearFocus() },
+                        placeholder = stringResource(R.string.search_bar_search), closeContentDescription = stringResource(R.string.cancel),
+                        onSearch = { searchActive = false; focus.clearFocus(); viewModel.searchMatches(query.text) }, modifier = Modifier.fillMaxWidth())
+                }
+                if (displayState.isSearching || displayState.isApplying) item {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp), color = colors.accent, trackColor = colors.separator)
+                }
+                displayState.error?.let { error -> item { Text(error, color = colors.destructive, style = IosTypography.subheadline) } }
+                item {
+                    GlasmioGroupedList {
+                        displayState.candidates.forEachIndexed { index, result ->
+                            GlasmioListRow(title = result.title, subtitle = result.artists.joinToString(" / ") { it.name }, detail = formatLocalDuration(result.duration), showTopSeparator = index > 0,
+                                leading = { AsyncImage(result.coverUrl, null, Modifier.size(44.dp).clip(ContinuousRoundedRectangle(10.dp)), contentScale = ContentScale.Crop) },
+                                onClick = if (state.song == null || displayState.isApplying) null else ({ searchActive = false; focus.clearFocus(); candidate = result }))
+                        }
+                        if (!displayState.isSearching && displayState.candidates.isEmpty() && displayState.error == null) {
+                            Text(stringResource(R.string.local_library_no_matches), modifier = Modifier.padding(20.dp), style = IosTypography.subheadline, color = colors.secondaryContent)
+                        }
+                    }
+                }
             }
         }
     }

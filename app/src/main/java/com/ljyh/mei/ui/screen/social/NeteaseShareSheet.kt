@@ -1,5 +1,7 @@
 package com.ljyh.mei.ui.screen.social
 
+import com.ljyh.mei.ui.component.sheet.MeiloXSheetFooterLayout
+import com.ljyh.mei.ui.component.sheet.SheetCardGroupSpacing
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.sheet.MeiloXBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
@@ -7,8 +9,8 @@ import io.github.neoruaa.glasmio.ui.glasmioGroupedListBackground
 import com.ljyh.mei.ui.component.sheet.rememberMeiloXSheetDismissal
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,7 +62,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar
 import io.github.neoruaa.glasmio.ui.GlasmioSheetToolbarButton
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
-import io.github.neoruaa.glasmio.ui.LocalGlasmioSheetContentPadding
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
@@ -195,18 +196,28 @@ fun NeteaseShareSheet(
             )
         },
     ) {
-        val padding = LocalGlasmioSheetContentPadding.current
-        val listBottomInset = if (mode == NeteaseShareMode.Menu) padding.calculateBottomPadding() else 0.dp
-        Box(Modifier.fillMaxWidth().weight(1f)) {
+        val footer: (@Composable () -> Unit)? = if (mode == NeteaseShareMode.Menu) null else {
+            {
+                GlasmioButton(
+                    onClick = {
+                        if (mode == NeteaseShareMode.PrivateMessage) {
+                            viewModel.sendPrivate(resource, selectedContactIds, message) { dismissal.requestDismiss() }
+                        } else viewModel.shareTimeline(resource, message) { dismissal.requestDismiss() }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    size = GlasmioButtonSize.Large,
+                    enabled = !state.isSending && (mode != NeteaseShareMode.PrivateMessage || selectedContactIds.isNotEmpty()),
+                    emphasis = GlassEmphasis.Prominent,
+                ) { Text(stringResource(if (mode == NeteaseShareMode.PrivateMessage) R.string.send else R.string.publish)) }
+            }
+        }
+        MeiloXSheetFooterLayout(footer = footer) { padding ->
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp,
-                    bottom = listBottomInset + 16.dp,
-                ),
+                contentPadding = padding,
             ) {
-                item(key = "resource") { Box(Modifier.padding(bottom = 16.dp)) { ShareResourcePreview(resource) } }
+                item(key = "resource") { Box(Modifier.padding(bottom = SheetCardGroupSpacing)) { ShareResourcePreview(resource) } }
                 when (mode) {
                     NeteaseShareMode.Menu -> item(key = "share-modes") {
                         GlasmioGroupedList {
@@ -291,23 +302,11 @@ fun NeteaseShareSheet(
             MeiloXVerticalScrollBar(
                 state = listState,
                 modifier = Modifier.align(Alignment.CenterEnd),
-                trackPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = listBottomInset),
+                trackPadding = PaddingValues(
+                    top = padding.calculateTopPadding(),
+                    bottom = padding.calculateBottomPadding(),
+                ),
             )
-        }
-        if (mode != NeteaseShareMode.Menu) Box(
-            Modifier.fillMaxWidth().padding(bottom = padding.calculateBottomPadding()).padding(16.dp),
-        ) {
-            GlasmioButton(
-                onClick = {
-                    if (mode == NeteaseShareMode.PrivateMessage) {
-                        viewModel.sendPrivate(resource, selectedContactIds, message) { dismissal.requestDismiss() }
-                    } else viewModel.shareTimeline(resource, message) { dismissal.requestDismiss() }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                size = GlasmioButtonSize.Large,
-                enabled = !state.isSending && (mode != NeteaseShareMode.PrivateMessage || selectedContactIds.isNotEmpty()),
-                emphasis = GlassEmphasis.Prominent,
-            ) { Text(stringResource(if (mode == NeteaseShareMode.PrivateMessage) R.string.send else R.string.publish)) }
         }
     }
 }

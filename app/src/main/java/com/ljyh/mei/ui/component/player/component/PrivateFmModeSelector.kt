@@ -1,5 +1,6 @@
 package com.ljyh.mei.ui.component.player.component
 
+import com.ljyh.mei.ui.component.sheet.SheetCardGroupSpacing
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.sheet.MeiloXBottomSheet
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -147,7 +148,7 @@ fun PrivateFmSceneSheet(connection: PlayerConnection, onDismissRequest: () -> Un
                 end = 16.dp,
                 bottom = padding.calculateBottomPadding() + 16.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(SheetCardGroupSpacing),
         ) {
             if (loading) item {
                 Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {

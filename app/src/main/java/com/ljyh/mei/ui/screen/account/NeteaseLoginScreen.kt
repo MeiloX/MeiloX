@@ -1,12 +1,12 @@
 package com.ljyh.mei.ui.screen.account
 
+import com.ljyh.mei.ui.component.sheet.MeiloXSheetFooterLayout
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.sheet.MeiloXBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import com.ljyh.mei.ui.component.sheet.rememberMeiloXSheetScrollEdge
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import io.github.neoruaa.glasmio.ui.LocalGlasmioSheetContentPadding
 import io.github.neoruaa.glasmio.ui.GlasmioSheetToolbarButton
 import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar
 import io.github.neoruaa.glasmio.ui.GlasmioSheetValue
@@ -267,90 +267,7 @@ private fun NeteaseCookieLoginSheet(
         },
     ) {
         val colors = LocalGlassColors.current
-        val padding = LocalGlasmioSheetContentPadding.current
-        Column(
-            modifier = Modifier
-                .fillMaxWidth().weight(1f)
-                .verticalScroll(scrollState)
-                .padding(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            GlasmioGroupedList {
-                GlasmioTextField(
-                    value = cookieValue,
-                    onValueChange = {
-                        cookieValue = it
-                        errorMessage = null
-                    },
-                    placeholder = stringResource(R.string.netease_cookie_login_placeholder),
-                    enabled = !isSubmitting,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.None,
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { submit() }),
-                    trailing = {
-                        if (cookieValue.isNotEmpty() && !isSubmitting) {
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clickable { cookieValue = "" },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                SfIcon(
-                                    "xmark.circle",
-                                    stringResource(R.string.clear),
-                                    size = 18.dp,
-                                    tint = colors.secondaryContent,
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-
-            GlasmioGroupedList {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.netease_cookie_login_tip_title),
-                        style = IosTypography.headline,
-                    )
-                    Text(
-                        text = stringResource(R.string.netease_cookie_login_tip_value),
-                        style = IosTypography.subheadline,
-                        color = colors.secondaryContent,
-                    )
-                    Text(
-                        text = stringResource(R.string.netease_cookie_login_tip_excluded),
-                        style = IosTypography.subheadline,
-                        color = colors.secondaryContent,
-                    )
-                    Text(
-                        text = stringResource(R.string.netease_cookie_login_tip_get),
-                        style = IosTypography.subheadline,
-                        color = colors.secondaryContent,
-                    )
-                }
-            }
-
-            errorMessage?.let {
-                Text(
-                    text = it,
-                    style = IosTypography.subheadline,
-                    color = colors.destructive,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-
-        }
-        Box(Modifier.fillMaxWidth().padding(bottom = padding.calculateBottomPadding()).padding(16.dp)) {
+        MeiloXSheetFooterLayout(footer = {
             GlasmioButton(
                 onClick = submit,
                 modifier = Modifier.fillMaxWidth(),
@@ -373,6 +290,89 @@ private fun NeteaseCookieLoginSheet(
                     ),
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+        }) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(padding),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                GlasmioGroupedList {
+                    GlasmioTextField(
+                        value = cookieValue,
+                        onValueChange = {
+                            cookieValue = it
+                            errorMessage = null
+                        },
+                        placeholder = stringResource(R.string.netease_cookie_login_placeholder),
+                        enabled = !isSubmitting,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Ascii,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
+                        trailing = {
+                            if (cookieValue.isNotEmpty() && !isSubmitting) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clickable { cookieValue = "" },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SfIcon(
+                                        "xmark.circle",
+                                        stringResource(R.string.clear),
+                                        size = 18.dp,
+                                        tint = colors.secondaryContent,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+
+                GlasmioGroupedList {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.netease_cookie_login_tip_title),
+                            style = IosTypography.headline,
+                        )
+                        Text(
+                            text = stringResource(R.string.netease_cookie_login_tip_value),
+                            style = IosTypography.subheadline,
+                            color = colors.secondaryContent,
+                        )
+                        Text(
+                            text = stringResource(R.string.netease_cookie_login_tip_excluded),
+                            style = IosTypography.subheadline,
+                            color = colors.secondaryContent,
+                        )
+                        Text(
+                            text = stringResource(R.string.netease_cookie_login_tip_get),
+                            style = IosTypography.subheadline,
+                            color = colors.secondaryContent,
+                        )
+                    }
+                }
+
+                errorMessage?.let {
+                    Text(
+                        text = it,
+                        style = IosTypography.subheadline,
+                        color = colors.destructive,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+
             }
         }
     }

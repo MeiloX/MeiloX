@@ -1,5 +1,6 @@
 package com.ljyh.mei.ui.screen.source
 
+import com.ljyh.mei.ui.component.sheet.MeiloXSheetFooterLayout
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -212,18 +213,18 @@ internal fun SourceSmsComposer(request: SourcePlatformRequest) {
             })
         },
     ) {
-        val padding = LocalGlasmioSheetContentPadding.current
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)
-            .padding(top = padding.calculateTopPadding()).padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            SourceSmsInstructions(destination, body, enabled = request.active,
-                onRetry = { complete("retry") }, onSmsAppUnavailable = { error = it })
-            error?.let { Text(it, style = IosTypography.subheadline, color = LocalGlassColors.current.destructive) }
-        }
-        Box(Modifier.fillMaxWidth().padding(bottom = padding.calculateBottomPadding()).padding(16.dp)) {
+        MeiloXSheetFooterLayout(footer = {
             GlasmioButton(onClick = { complete("sent") }, modifier = Modifier.fillMaxWidth(),
                 size = GlasmioButtonSize.Large, enabled = request.active, emphasis = GlassEmphasis.Prominent) {
                 Text(stringResource(R.string.netease_sms_up_continue), fontWeight = FontWeight.SemiBold)
+            }
+        }) { padding ->
+            Column(Modifier.fillMaxSize().verticalScroll(scroll)
+                .padding(padding),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                SourceSmsInstructions(destination, body, enabled = request.active,
+                    onRetry = { complete("retry") }, onSmsAppUnavailable = { error = it })
+                error?.let { Text(it, style = IosTypography.subheadline, color = LocalGlassColors.current.destructive) }
             }
         }
     }

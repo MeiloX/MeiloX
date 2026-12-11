@@ -1,5 +1,6 @@
 package com.ljyh.mei.ui.component.player.component.sheet
 
+import com.ljyh.mei.ui.component.sheet.SheetCardGroupSpacing
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.sheet.MeiloXBottomSheet
 import androidx.compose.foundation.background
@@ -236,7 +237,7 @@ internal fun LyricSelectionSheet(
                 )
             }
             item(key = "timing") {
-                GlasmioGroupedList(Modifier.padding(top = 24.dp)) {
+                GlasmioGroupedList(Modifier.padding(top = SheetCardGroupSpacing)) {
                     LyricTimingControls(
                         offsetMs = offsetMs,
                         enabled = !closing,
@@ -246,7 +247,7 @@ internal fun LyricSelectionSheet(
                     )
                 }
             }
-            if (candidates.isNotEmpty()) item(key = "candidate-section-gap") { Spacer(Modifier.height(24.dp)) }
+            if (candidates.isNotEmpty()) item(key = "candidate-section-gap") { Spacer(Modifier.height(SheetCardGroupSpacing)) }
             itemsIndexed(candidates, key = { _, candidate -> candidate.key }) { index, candidate ->
                 val shape = when {
                     candidates.size == 1 -> ContinuousRoundedRectangle(26.dp)

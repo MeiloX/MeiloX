@@ -5,11 +5,12 @@
  */
 package com.ljyh.mei.ui.screen.account
 
+import com.ljyh.mei.ui.component.sheet.SheetFooterButtonSpacing
+import com.ljyh.mei.ui.component.sheet.MeiloXSheetFooterLayout
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.sheet.MeiloXBottomSheet
 import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import com.ljyh.mei.ui.component.sheet.rememberMeiloXSheetScrollEdge
-import io.github.neoruaa.glasmio.ui.LocalGlasmioSheetContentPadding
 import io.github.neoruaa.glasmio.ui.GlasmioSheetToolbarButton
 import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar
 import io.github.neoruaa.glasmio.ui.GlasmioSheetValue
@@ -652,293 +653,140 @@ internal fun NeteaseMobileLoginSheet(
         },
     ) {
         val colors = LocalGlassColors.current
-        val padding = LocalGlasmioSheetContentPadding.current
         if (activeReuse != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth().weight(1f)
-                    .verticalScroll(scrollState)
-                    .padding(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.netease_phone_reuse_subtitle),
-                    style = IosTypography.subheadline,
-                    color = colors.secondaryContent,
-                )
-                GlasmioGroupedList {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            MeiloXSheetFooterLayout(footerRows = 2, footer = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(SheetFooterButtonSpacing),
+                ) {
+                    GlasmioButton(
+                        onClick = confirmPhoneReuse,
+                        modifier = Modifier.fillMaxWidth(),
+                        size = GlasmioButtonSize.Large,
+                        enabled = !isBusy,
+                        emphasis = GlassEmphasis.Prominent,
                     ) {
-                        if (activeReuse.avatarUrl != null) {
-                            AsyncImage(
-                                model = activeReuse.avatarUrl,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.secondaryContent.copy(alpha = 0.12f)),
+                        if (isConfirmingReuse) {
+                            MeiloXProgressIndicator(
+                                size = 18.dp,
+                                color = LocalContentColor.current,
                             )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.secondaryContent.copy(alpha = 0.12f)),
-                                contentAlignment = Alignment.Center,
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(
+                            stringResource(
+                                if (isConfirmingReuse) R.string.netease_mobile_login_signing_in
+                                else R.string.netease_phone_reuse_confirm,
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    GlasmioButton(
+                        onClick = declinePhoneReuse,
+                        modifier = Modifier.fillMaxWidth(),
+                        size = GlasmioButtonSize.Large,
+                        enabled = !isBusy,
+                    ) {
+                        Text(
+                            stringResource(R.string.netease_phone_reuse_decline),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }) { padding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(padding),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.netease_phone_reuse_subtitle),
+                        style = IosTypography.subheadline,
+                        color = colors.secondaryContent,
+                    )
+                    GlasmioGroupedList {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (activeReuse.avatarUrl != null) {
+                                AsyncImage(
+                                    model = activeReuse.avatarUrl,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.secondaryContent.copy(alpha = 0.12f)),
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.secondaryContent.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SfIcon("person.crop.circle.fill", null, size = 32.dp)
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                SfIcon("person.crop.circle.fill", null, size = 32.dp)
+                                Text(
+                                    text = activeReuse.nickname.ifBlank {
+                                        stringResource(R.string.netease_phone_reuse_unknown_account)
+                                    },
+                                    style = IosTypography.headline,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                activeReuse.createTimeMs?.let(::formatPhoneReuseDate)?.let { registered ->
+                                    Text(
+                                        text = stringResource(R.string.netease_phone_reuse_registered_at, registered),
+                                        style = IosTypography.subheadline,
+                                        color = colors.secondaryContent,
+                                    )
+                                }
                             }
                         }
+                    }
+                    GlasmioGroupedList {
                         Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = activeReuse.nickname.ifBlank {
-                                    stringResource(R.string.netease_phone_reuse_unknown_account)
-                                },
+                                text = stringResource(R.string.netease_mobile_login_tip_title),
                                 style = IosTypography.headline,
-                                fontWeight = FontWeight.SemiBold,
                             )
-                            activeReuse.createTimeMs?.let(::formatPhoneReuseDate)?.let { registered ->
-                                Text(
-                                    text = stringResource(R.string.netease_phone_reuse_registered_at, registered),
-                                    style = IosTypography.subheadline,
-                                    color = colors.secondaryContent,
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.netease_phone_reuse_not_self_hint),
+                                style = IosTypography.subheadline,
+                                color = colors.secondaryContent,
+                            )
                         }
                     }
-                }
-                GlasmioGroupedList {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
+                    errorMessage?.let {
                         Text(
-                            text = stringResource(R.string.netease_mobile_login_tip_title),
-                            style = IosTypography.headline,
-                        )
-                        Text(
-                            text = stringResource(R.string.netease_phone_reuse_not_self_hint),
+                            text = it,
+                            modifier = Modifier.padding(horizontal = 4.dp),
                             style = IosTypography.subheadline,
-                            color = colors.secondaryContent,
+                            color = colors.destructive,
                         )
                     }
-                }
-                errorMessage?.let {
-                    Text(
-                        text = it,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        style = IosTypography.subheadline,
-                        color = colors.destructive,
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = padding.calculateBottomPadding())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GlasmioButton(
-                    onClick = confirmPhoneReuse,
-                    modifier = Modifier.fillMaxWidth(),
-                    size = GlasmioButtonSize.Large,
-                    enabled = !isBusy,
-                    emphasis = GlassEmphasis.Prominent,
-                ) {
-                    if (isConfirmingReuse) {
-                        MeiloXProgressIndicator(
-                            size = 18.dp,
-                            color = LocalContentColor.current,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        stringResource(
-                            if (isConfirmingReuse) R.string.netease_mobile_login_signing_in
-                            else R.string.netease_phone_reuse_confirm,
-                        ),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                GlasmioButton(
-                    onClick = declinePhoneReuse,
-                    modifier = Modifier.fillMaxWidth(),
-                    size = GlasmioButtonSize.Large,
-                    enabled = !isBusy,
-                ) {
-                    Text(
-                        stringResource(R.string.netease_phone_reuse_decline),
-                        fontWeight = FontWeight.SemiBold,
-                    )
                 }
             }
             return@MeiloXBottomSheet
         }
-        Column(
-            modifier = Modifier
-                .fillMaxWidth().weight(1f)
-                .verticalScroll(scrollState)
-                .padding(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            GlasmioSegmentedControl(
-                items = listOf(
-                    NeteaseMobileLoginMethod.Sms to
-                        stringResource(R.string.netease_mobile_login_method_sms),
-                    NeteaseMobileLoginMethod.Password to
-                        stringResource(R.string.netease_mobile_login_method_password),
-                ),
-                selected = loginMethod,
-                onSelected = { method ->
-                    if (!isBusy) {
-                        loginMethod = method
-                        errorMessage = null
-                        focusManager.clearFocus()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            GlasmioGroupedList {
-                GlasmioTextField(
-                    value = countryCode,
-                    onValueChange = {
-                        countryCode = it
-                        errorMessage = null
-                    },
-                    placeholder = stringResource(R.string.netease_mobile_login_country_code),
-                    enabled = !isBusy,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Next,
-                    ),
-                )
-                GlasmioTextField(
-                    value = phone,
-                    onValueChange = {
-                        phone = it
-                        errorMessage = null
-                    },
-                    placeholder = stringResource(R.string.netease_mobile_login_phone),
-                    enabled = !isBusy,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Phone,
-                        imeAction = ImeAction.Next,
-                    ),
-                )
-                when (loginMethod) {
-                    NeteaseMobileLoginMethod.Sms -> {
-                        run {
-                            val canRequestCode = countryCode.isNotBlank() && phone.isNotBlank() &&
-                                !isBusy && smsCountdown == 0
-                            GlasmioTextField(
-                                value = smsCode,
-                                onValueChange = {
-                                    smsCode = it.filter(Char::isDigit).take(8)
-                                    errorMessage = null
-                                },
-                                placeholder = stringResource(R.string.netease_mobile_login_sms_code),
-                                enabled = !isBusy,
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.NumberPassword,
-                                    imeAction = ImeAction.Done,
-                                ),
-                                keyboardActions = KeyboardActions(onDone = { submit() }),
-                                trailing = {
-                                    val label = when {
-                                        isSendingCode -> stringResource(
-                                            R.string.netease_mobile_login_sms_sending,
-                                        )
-                                        smsCountdown > 0 -> stringResource(
-                                            R.string.netease_mobile_login_sms_countdown,
-                                            smsCountdown,
-                                        )
-                                        else -> stringResource(R.string.netease_mobile_login_sms_send)
-                                    }
-                                    Text(
-                                        text = label,
-                                        modifier = Modifier
-                                            .clip(ContinuousRoundedRectangle(12.dp))
-                                            .clickable(
-                                                enabled = canRequestCode,
-                                                onClick = requestSmsCode,
-                                            )
-                                            .padding(horizontal = 8.dp, vertical = 7.dp),
-                                        style = IosTypography.subheadline,
-                                        color = if (canRequestCode) colors.accent
-                                        else colors.tertiaryContent,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                },
-                            )
-                        }
-                    }
-                    NeteaseMobileLoginMethod.Password -> GlasmioTextField(
-                        value = password,
-                        onValueChange = {
-                            password = it
-                            errorMessage = null
-                        },
-                        placeholder = stringResource(R.string.netease_mobile_login_password),
-                        enabled = !isBusy,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done,
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { submit() }),
-                    )
-                }
-            }
-
-            GlasmioGroupedList {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.netease_mobile_login_tip_title),
-                        style = IosTypography.headline,
-                    )
-                    Text(
-                        text = stringResource(
-                            if (loginMethod == NeteaseMobileLoginMethod.Sms) {
-                                R.string.netease_mobile_login_sms_tip
-                            } else {
-                                R.string.netease_mobile_login_tip
-                            },
-                        ),
-                        style = IosTypography.subheadline,
-                        color = colors.secondaryContent,
-                    )
-                }
-            }
-
-            errorMessage?.let {
-                Text(
-                    text = it,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                    style = IosTypography.subheadline,
-                    color = colors.destructive,
-                )
-            }
-
-        }
-        Box(Modifier.fillMaxWidth().padding(bottom = padding.calculateBottomPadding()).padding(16.dp)) {
+        MeiloXSheetFooterLayout(footer = {
             GlasmioButton(
                 onClick = submit,
                 modifier = Modifier.fillMaxWidth(),
@@ -966,6 +814,159 @@ internal fun NeteaseMobileLoginSheet(
                     ),
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+        }) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(padding),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                GlasmioSegmentedControl(
+                    items = listOf(
+                        NeteaseMobileLoginMethod.Sms to
+                            stringResource(R.string.netease_mobile_login_method_sms),
+                        NeteaseMobileLoginMethod.Password to
+                            stringResource(R.string.netease_mobile_login_method_password),
+                    ),
+                    selected = loginMethod,
+                    onSelected = { method ->
+                        if (!isBusy) {
+                            loginMethod = method
+                            errorMessage = null
+                            focusManager.clearFocus()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                GlasmioGroupedList {
+                    GlasmioTextField(
+                        value = countryCode,
+                        onValueChange = {
+                            countryCode = it
+                            errorMessage = null
+                        },
+                        placeholder = stringResource(R.string.netease_mobile_login_country_code),
+                        enabled = !isBusy,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next,
+                        ),
+                    )
+                    GlasmioTextField(
+                        value = phone,
+                        onValueChange = {
+                            phone = it
+                            errorMessage = null
+                        },
+                        placeholder = stringResource(R.string.netease_mobile_login_phone),
+                        enabled = !isBusy,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Phone,
+                            imeAction = ImeAction.Next,
+                        ),
+                    )
+                    when (loginMethod) {
+                        NeteaseMobileLoginMethod.Sms -> {
+                            run {
+                                val canRequestCode = countryCode.isNotBlank() && phone.isNotBlank() &&
+                                    !isBusy && smsCountdown == 0
+                                GlasmioTextField(
+                                    value = smsCode,
+                                    onValueChange = {
+                                        smsCode = it.filter(Char::isDigit).take(8)
+                                        errorMessage = null
+                                    },
+                                    placeholder = stringResource(R.string.netease_mobile_login_sms_code),
+                                    enabled = !isBusy,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.NumberPassword,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                                    trailing = {
+                                        val label = when {
+                                            isSendingCode -> stringResource(
+                                                R.string.netease_mobile_login_sms_sending,
+                                            )
+                                            smsCountdown > 0 -> stringResource(
+                                                R.string.netease_mobile_login_sms_countdown,
+                                                smsCountdown,
+                                            )
+                                            else -> stringResource(R.string.netease_mobile_login_sms_send)
+                                        }
+                                        Text(
+                                            text = label,
+                                            modifier = Modifier
+                                                .clip(ContinuousRoundedRectangle(12.dp))
+                                                .clickable(
+                                                    enabled = canRequestCode,
+                                                    onClick = requestSmsCode,
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                                            style = IosTypography.subheadline,
+                                            color = if (canRequestCode) colors.accent
+                                            else colors.tertiaryContent,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                        NeteaseMobileLoginMethod.Password -> GlasmioTextField(
+                            value = password,
+                            onValueChange = {
+                                password = it
+                                errorMessage = null
+                            },
+                            placeholder = stringResource(R.string.netease_mobile_login_password),
+                            enabled = !isBusy,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                        )
+                    }
+                }
+
+                GlasmioGroupedList {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.netease_mobile_login_tip_title),
+                            style = IosTypography.headline,
+                        )
+                        Text(
+                            text = stringResource(
+                                if (loginMethod == NeteaseMobileLoginMethod.Sms) {
+                                    R.string.netease_mobile_login_sms_tip
+                                } else {
+                                    R.string.netease_mobile_login_tip
+                                },
+                            ),
+                            style = IosTypography.subheadline,
+                            color = colors.secondaryContent,
+                        )
+                    }
+                }
+
+                errorMessage?.let {
+                    Text(
+                        text = it,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        style = IosTypography.subheadline,
+                        color = colors.destructive,
+                    )
+                }
+
             }
         }
     }
