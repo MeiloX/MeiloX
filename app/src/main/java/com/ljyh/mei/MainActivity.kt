@@ -342,6 +342,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -1208,7 +1209,28 @@ class MainActivity : ComponentActivity() {
                     val searchToolbarVisible = active && !(topBarMode && adaptiveNavigation.sidebarExpanded)
                     val landscapeTopSearchOverlay = topBarMode && searchToolbarVisible
                     val alternateVersionPicker = rememberTrackAlternateVersionPicker(sourceRouter.registry, sourcePreferences, database)
-                    suspend fun openLink(link: OwnedSourceLink, requested: () -> Boolean) {
+                    // Decoupled presentation hook for external track links; remove this call to keep mini-player behavior.
+                    suspend fun expandExternalTrackPlayer(
+                        connection: PlayerConnection,
+                        trackRef: TrackRef,
+                        requested: () -> Boolean,
+                    ) {
+                        if (pictureInPictureMode) return
+                        val ready = withTimeoutOrNull(3_000) {
+                            connection.service.currentMediaMetadata.first { it?.trackRef == trackRef }
+                            snapshotFlow { playerVisibilitySynchronized }.first { it }
+                            true
+                        } ?: false
+                        if (!ready || !requested() || pictureInPictureMode) return
+                        selectionToolbar.content.value = null
+                        playerLyricsRequest.value = false
+                        if (!playerBottomSheetState.isExpanded) playerBottomSheetState.expandSoft()
+                    }
+                    suspend fun openLink(
+                        link: OwnedSourceLink,
+                        requested: () -> Boolean,
+                        onTrackQueued: suspend (PlayerConnection, TrackRef) -> Unit = { _, _ -> },
+                    ) {
                         check(sourceLinks.isCurrent(link))
                         if (!requested()) return
                         val target = link.target
@@ -1218,9 +1240,11 @@ class MainActivity : ComponentActivity() {
                             val connection = snapshotFlow { playerConnection }.filterNotNull().first()
                             connection.service.awaitPlaybackRestore()
                             if (!sourceLinks.isCurrent(link) || !requested()) return
-                            val media = track.toMediaMetadata().toMediaItem()
+                            val metadata = track.toMediaMetadata()
+                            val media = metadata.toMediaItem()
                             connection.playQueue(ListQueue(id = "link-${media.mediaId}", title = track.title,
                                 items = listOf(media.mediaId to media)))
+                            onTrackQueued(connection, metadata.trackRef)
                             return
                         }
                         // PiP can play a track, but page destinations require the full activity.
@@ -1245,7 +1269,15 @@ class MainActivity : ComponentActivity() {
                                         is ExternalMusicLinks.Request.View -> checkNotNull(sourceLinks.resolveUrl(request.url))
                                         is ExternalMusicLinks.Request.Clipboard -> request.link
                                     }
-                                    openLink(link, isCurrent)
+                                    openLink(
+                                        link = link,
+                                        requested = isCurrent,
+                                        onTrackQueued = if (request is ExternalMusicLinks.Request.View) {
+                                            { connection, trackRef -> expandExternalTrackPlayer(connection, trackRef, isCurrent) }
+                                        } else {
+                                            { _, _ -> }
+                                        },
+                                    )
                                 } catch (cancelled: CancellationException) { throw cancelled }
                                 catch (_: Exception) {
                                     if (isCurrent()) {
