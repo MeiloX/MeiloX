@@ -178,12 +178,12 @@ fun ContentsSetting() {
                         moveUpLabel = stringResource(R.string.move_up),
                         moveDownLabel = stringResource(R.string.move_down),
                     ) { item ->
-                        Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
                             SettingsOptionIcon(item.symbol.systemName)
                         }
                         GlasmioListRowText(
                             text = stringResource(item.labelRes),
-                            modifier = Modifier.weight(1f).padding(start = 12.dp),
+                            modifier = Modifier.weight(1f).padding(start = 16.dp),
                         )
                     }
                 }

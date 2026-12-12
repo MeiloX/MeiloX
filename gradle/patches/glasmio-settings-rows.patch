@@ -127,8 +127,8 @@ diff --git a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosReorderabl
                  // isDragging resets before the settle animation, so hiding an item-owned
                  // divider with that flag would make it reappear in mid-flight on release.
                  val rowHeight = 52.dp.roundToPx()
--                val inset = 16.dp.toPx()
-+                val endInset = 16.dp.roundToPx().toFloat()
+-                val inset = 20.dp.toPx()
++                val endInset = 20.dp.roundToPx().toFloat()
 +                val startInset = endInset + separatorStartOffset
 +                val leftInset = if (layoutDirection == LayoutDirection.Ltr) startInset else endInset
 +                val rightInset = if (layoutDirection == LayoutDirection.Ltr) endInset else startInset
@@ -144,3 +144,28 @@ diff --git a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosReorderabl
                          strokeWidth = 1.dp.toPx(),
                      )
                  }
+diff --git a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosLists.kt b/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosLists.kt
+--- a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosLists.kt
++++ b/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosLists.kt
+@@ -382,6 +382,7 @@
+     systemName: String? = null,
+     enabled: Boolean = true,
+     showTopSeparator: Boolean = true,
++    detail: String? = null,
+ ) {
+     val colors = LocalGlassColors.current
+     Box(modifier.fillMaxWidth()) {
+@@ -401,7 +402,12 @@
+                             role = IosSheetTextRole.Secondary)
+                     }
+                 },
+-                trailing = {},
++                trailing = {
++                    detail?.let {
++                        IosSheetText(it, modifier = Modifier.padding(start = 12.dp), style = IosTypography.subheadline,
++                            color = colors.secondaryContent, role = IosSheetTextRole.Secondary, maxLines = 1)
++                    }
++                },
+             )
+             Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+                 adjustment()

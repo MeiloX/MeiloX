@@ -37,7 +37,7 @@ internal fun SettingsToggleRow(
 
 @Composable
 internal fun SettingsReorderableRows(content: @Composable () -> Unit) {
-    val iconAndGapPx = with(LocalDensity.current) { 30.dp.roundToPx() + 12.dp.roundToPx() }
+    val iconAndGapPx = with(LocalDensity.current) { 24.dp.roundToPx() + 16.dp.roundToPx() }
     CompositionLocalProvider(
         LocalGlasmioReorderableSeparatorStartOffsetPx provides iconAndGapPx,
         content = content,

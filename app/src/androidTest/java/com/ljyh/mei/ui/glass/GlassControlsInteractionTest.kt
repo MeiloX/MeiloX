@@ -427,12 +427,14 @@ class GlassControlsInteractionTest {
         val row = bounds("sliderPreference")
         val slider = bounds("optionSlider")
         val description = compose.onNodeWithText("Fine tune spacing").fetchSemanticsNode().boundsInRoot
-        val inset = with(density) { 16.dp.roundToPx() }.toFloat()
-        val leadingSpace = with(density) { 30.dp.roundToPx() + 12.dp.roundToPx() }
+        val value = compose.onNodeWithText("4 dp").fetchSemanticsNode().boundsInRoot
+        val inset = with(density) { 20.dp.roundToPx() }.toFloat()
+        val leadingSpace = with(density) { 24.dp.roundToPx() + 16.dp.roundToPx() }
         val bottomInset = with(density) { 12.dp.roundToPx() }.toFloat()
         assertEquals(inset + leadingSpace, description.left - row.left, 0.1f)
         assertEquals(inset, slider.left - row.left, 0.1f)
         assertEquals(inset, row.right - slider.right, 0.1f)
+        assertEquals(inset, row.right - value.right, 0.1f)
         assertEquals(description.bottom, slider.top, 0.1f)
         assertEquals(bottomInset, row.bottom - slider.bottom, 0.1f)
         assertTrue(row.height > rowHeight)

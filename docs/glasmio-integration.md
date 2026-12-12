@@ -1,6 +1,6 @@
 # Glasmio integration
 
-MeiloX uses [Glasmio `6a9b620`](https://github.com/NEORUAA/Glasmio/commit/6a9b62003084610da966e41abafc511a29021710)
+MeiloX uses [Glasmio `8229e07`](https://github.com/NEORUAA/Glasmio/commit/8229e073c81e04f94cd738ae58b72bd5fae2a557)
 for the source build. Check out that revision in `../Glasmio` or set
 `glasmio.sourceDir` to a separate copy. The source build applies the MeiloX
 menu, settings rows, horizontal toolbar, and inline accessory patches to its generated copy of Glasmio.
@@ -137,15 +137,15 @@ background. Sheet menus use a sheet-owned source, and the toolbar buttons retain
 their regular navigation material. Sheet content rebound settles independently
 of sheet dragging.
 
-Settings use framed `GlasmioGroupedList` sections and 16 dp horizontal row insets.
+Settings use framed `GlasmioGroupedList` sections and 20 dp horizontal row insets.
 Compact navigation, choice, and switch rows are 52 dp. Settings symbols use Glasmio's
-default 24 dp size and regular weight. Switch input belongs to the switch itself.
-Preference rows grow to fit wrapped titles and descriptions. Sliders span the row's
-16 dp insets immediately below the icon and labels, with 12 dp of padding below the slider.
+default 24 dp size and regular weight, with a 16 dp gap before the label. Switch input belongs
+to the switch itself. Preference rows grow to fit wrapped titles and descriptions. Sliders use
+the list row's adjustment slot with 20 dp horizontal insets and 12 dp of padding below the control.
 Group footers sit 8 dp below the frame and align with plain row text. Tab-order dividers start at the
-label and end 16 dp from the group edge.
-The Apple Music library categories, including Followed Artists, use borderless rows
-with zero outer horizontal padding and 16 dp horizontal content insets. Alerts retain
+label and end 20 dp from the group edge.
+The Apple Music library category overview, including Followed Artists, uses unframed
+`GlasmioListRow` with its built-in disclosure and zero outer horizontal padding. Alerts retain
 their payload while `visible` becomes false, and sheets use the shared dismissal
 controller so success and cancellation preserve the native exit animation.
 

@@ -127,7 +127,6 @@ import com.ljyh.mei.ui.screen.main.library.appleMusicLibraryBackground
 import com.ljyh.mei.ui.screen.main.library.component.LibraryGridItem
 import com.ljyh.mei.ui.screen.main.library.component.LibraryPlaylistRow
 import com.ljyh.mei.ui.component.item.LandscapeMediaRow
-import com.ljyh.mei.ui.component.item.MediaRowDisclosureChevron
 import com.ljyh.mei.utils.dataStore
 import com.ljyh.mei.utils.toEnum
 import com.ljyh.mei.utils.DateUtils.getGreeting
@@ -820,12 +819,6 @@ fun SourceLibraryScreen(
                             LibraryPage.Cloud -> "icloud"
                             LibraryPage.Podcasts -> "microphone"
                             else -> pageItem.symbol.systemName
-                        },
-                        trailing = {
-                            MediaRowDisclosureChevron(
-                                landscape = landscape,
-                                modifier = Modifier.padding(end = collectionHorizontalPadding + collectionRowPadding - 16.dp),
-                            )
                         },
                         showTopSeparator = index > 0,
                         onClick = { openPage(pageItem) },

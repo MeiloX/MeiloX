@@ -119,6 +119,8 @@ import com.ljyh.mei.ui.screen.cloud.cloudPlaybackQueue
 import com.ljyh.mei.ui.screen.cloud.CloudMusicPaginationFooter
 import com.ljyh.mei.ui.screen.history.HistoryViewModel
 import com.ljyh.mei.ui.screen.history.HistoryUiState
+import com.ljyh.mei.ui.component.item.FramedMediaArtwork
+import com.ljyh.mei.ui.component.item.framedMediaItems
 import com.ljyh.mei.ui.screen.playlist.component.StandaloneTrackActionOverlay
 import com.ljyh.mei.ui.screen.podcast.PodcastViewModel
 import com.ljyh.mei.ui.screen.podcast.PodcastUiState
@@ -921,11 +923,7 @@ internal fun LazyListScope.libraryHistoryItems(
             )
         }
     } else {
-        groupedLazyItems(
-            items = visibleHistory,
-            key = { it.key },
-            contentType = "history-item",
-        ) { item, index ->
+        framedMediaItems(visibleHistory, key = { it.key }, contentType = "history-item") { item, index ->
             GroupedSongRow(
                 title = item.song.title,
                 artist = item.song.artists.joinToString(" / ") { it.name },
@@ -934,14 +932,7 @@ internal fun LazyListScope.libraryHistoryItems(
                 detail = item.playedAt?.let { DateUtils.getRelativeTimeSpanString(it).toString() },
                 detailAsSubheadline = true,
                 showTopSeparator = index > 0,
-                leading = {
-                    AsyncImage(
-                        item.song.coverUrl,
-                        null,
-                        Modifier.size(44.dp).clip(ContinuousRoundedRectangle(10.dp)),
-                        contentScale = ContentScale.Crop,
-                    )
-                },
+                leading = { FramedMediaArtwork(item.song.coverUrl) },
                 onClick = {
                     playerConnection?.playQueue(
                         ListQueue(

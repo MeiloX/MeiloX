@@ -173,6 +173,7 @@ private fun EqualizerSliderCard(
     SettingsSliderRow(
         title = title,
         valueLabel = String.format(LocalConfiguration.current.locales[0], "%+.1f dB", value),
+        enabled = enabled,
         slider = {
             GlasmioSlider(
                 value = value,

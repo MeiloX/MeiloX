@@ -9,28 +9,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
-import coil3.compose.AsyncImage
-import com.kyant.capsule.ContinuousRoundedRectangle
 import com.ljyh.mei.R
 import com.ljyh.mei.data.model.toMediaItem
 import com.ljyh.mei.playback.queue.ListQueue
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.globalProfileHeaderAction
 import io.github.neoruaa.glasmio.ui.GlasmioCard
+import com.ljyh.mei.ui.component.item.FramedMediaArtwork
 import com.ljyh.mei.ui.component.item.GroupedSongRow
+import com.ljyh.mei.ui.component.item.framedMediaItems
 import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -39,14 +35,12 @@ import io.github.neoruaa.glasmio.icons.SfSymbol
 import com.ljyh.mei.ui.local.LocalNavController
 import com.ljyh.mei.ui.local.LocalPlayerAwareWindowInsets
 import com.ljyh.mei.ui.local.LocalPlayerConnection
-import com.ljyh.mei.ui.screen.main.library.component.groupedLazyItems
 
 @OptIn(UnstableApi::class)
 @Composable
 fun HistoryScreen(
     viewModel: HistoryViewModel = hiltViewModel(),
     isNavigationTab: Boolean = false,
-    backgroundColor: Color? = null,
 ) {
     val navController = LocalNavController.current
     val playerConnection = LocalPlayerConnection.current
@@ -59,7 +53,6 @@ fun HistoryScreen(
         onNavigateBack = if (isNavigationTab) null else ({ navController.navigateUp() }),
         bottomPadding = insets.calculateBottomPadding(),
         verticalArrangement = Arrangement.spacedBy(0.dp),
-        backgroundColor = backgroundColor,
         actions = {
             listOfNotNull(
                 meiloxHeaderAction(
@@ -92,8 +85,8 @@ fun HistoryScreen(
                 }
             }
 
-            else -> groupedLazyItems(
-                items = historyList,
+            else -> framedMediaItems(
+                historyList,
                 key = ListeningHistoryEntry::key,
                 contentType = "history-item",
                 firstItemTopPadding = 10.dp,
@@ -106,14 +99,7 @@ fun HistoryScreen(
                     detail = item.playedAt?.let(::relativeTime),
                     detailAsSubheadline = true,
                     showTopSeparator = index > 0,
-                    leading = {
-                        AsyncImage(
-                            model = item.song.coverUrl,
-                            contentDescription = null,
-                            modifier = Modifier.size(44.dp).clip(ContinuousRoundedRectangle(10.dp)),
-                            contentScale = ContentScale.Crop,
-                        )
-                    },
+                    leading = { FramedMediaArtwork(item.song.coverUrl) },
                     onClick = {
                         playerConnection?.playQueue(
                             ListQueue(

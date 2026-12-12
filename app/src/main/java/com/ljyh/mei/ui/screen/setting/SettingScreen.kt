@@ -3,17 +3,9 @@ package com.ljyh.mei.ui.screen.setting
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalPointerSlopOrCancellation
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
 import android.net.Uri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.compose.runtime.collectAsState
@@ -25,7 +17,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import com.ljyh.mei.ui.component.sourceProfileClick
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -39,9 +30,7 @@ import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
-import io.github.neoruaa.glasmio.ui.glasmioGroupedListSeparator
 import io.github.neoruaa.glasmio.icons.SfIcon
-import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import com.ljyh.mei.ui.local.LocalNavController
 import com.ljyh.mei.ui.local.LocalPlayerAwareWindowInsets
@@ -180,53 +169,6 @@ internal fun SettingsOptionIcon(systemName: String) {
         size = 24.dp,
         tint = LocalGlassColors.current.accent,
     )
-}
-
-@Composable
-internal fun SettingsSliderRow(
-    title: String,
-    symbol: String? = null,
-    description: String? = null,
-    valueLabel: String? = null,
-    modifier: Modifier = Modifier,
-    slider: @Composable () -> Unit,
-) {
-    val colors = LocalGlassColors.current
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (symbol != null) {
-                Box(Modifier.width(30.dp).padding(top = 12.dp), contentAlignment = Alignment.Center) {
-                    SettingsOptionIcon(symbol)
-                }
-            }
-            Column(
-                Modifier.weight(1f)
-                    .glasmioGroupedListSeparator(colors.separator)
-                    .padding(top = 12.dp)
-                    .heightIn(min = if (symbol == null) 0.dp else 24.dp),
-                verticalArrangement = Arrangement.Bottom,
-            ) {
-                if (valueLabel == null) {
-                    Text(title, style = IosTypography.body)
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f).padding(end = 12.dp), style = IosTypography.body)
-                        Text(valueLabel, style = IosTypography.subheadline, color = colors.secondaryContent)
-                    }
-                }
-                if (description != null) {
-                    Text(description, style = IosTypography.subheadline, color = colors.secondaryContent)
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth()) {
-            slider()
-        }
-    }
 }
 
 @Composable

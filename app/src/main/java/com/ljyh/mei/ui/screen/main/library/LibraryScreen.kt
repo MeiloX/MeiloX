@@ -81,12 +81,10 @@ fun LibraryScreen(
             )
         }
         category == LibraryPage.History -> com.ljyh.mei.ui.screen.history.HistoryScreen(
-            isNavigationTab = isNavigationTab, backgroundColor = libraryContentBackgroundOverride(),
+            isNavigationTab = isNavigationTab,
         )
         category == LibraryPage.Podcasts && sourceViewModel.supportsFeatureRoute(providerId, Screen.Podcasts.route) ->
-            com.ljyh.mei.ui.screen.podcast.PodcastScreen(
-                isNavigationTab = isNavigationTab, backgroundColor = libraryContentBackgroundOverride(),
-            )
+            com.ljyh.mei.ui.screen.podcast.PodcastScreen(isNavigationTab = isNavigationTab)
         category == LibraryPage.Cloud && sourceViewModel.supportsFeatureRoute(providerId, Screen.CloudMusic.route) ->
             com.ljyh.mei.ui.screen.cloud.CloudMusicScreen(
                 isNavigationTab = isNavigationTab, backgroundColor = libraryContentBackgroundOverride(),
