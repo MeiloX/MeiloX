@@ -32,7 +32,6 @@ import com.ljyh.mei.playback.PrivateFmScene
 import com.ljyh.mei.ui.component.sheet.rememberMeiloXSheetDismissal
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
-import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
@@ -49,7 +48,6 @@ import kotlinx.coroutines.CancellationException
 @Composable
 fun PrivateFmModeSelector(
     connection: PlayerConnection,
-    backdrop: Backdrop,
     onChooseScene: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -90,7 +88,6 @@ fun PrivateFmModeSelector(
                     }
                 }
             },
-            backdrop = backdrop,
         )
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
     }

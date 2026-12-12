@@ -1,6 +1,6 @@
 # Glasmio integration
 
-MeiloX uses [Glasmio `b47ac5a`](https://github.com/NEORUAA/Glasmio/commit/b47ac5ad6803b2595b3d1d5d886cf8247c0f1a06)
+MeiloX uses [Glasmio `6a9b620`](https://github.com/NEORUAA/Glasmio/commit/6a9b62003084610da966e41abafc511a29021710)
 for the source build. Check out that revision in `../Glasmio` or set
 `glasmio.sourceDir` to a separate copy. The source build applies the MeiloX
 menu, settings rows, horizontal toolbar, and inline accessory patches to its generated copy of Glasmio.
@@ -120,7 +120,8 @@ cannot stretch the capsule's circular end caps into elliptical corners.
 
 The MiniPlayer keeps its own `GlassSurface`. Glasmio's navigation contact owns two
 active members; adding the MiniPlayer as a third member would invalidate that
-surface. All bottom controls sample the recorded page, excluding themselves.
+surface. Bottom control surfaces sample the recorded page. The navigation
+indicator samples the rendered bar material over its local container.
 
 Artwork, press and content coordinates remain part of the player sheet's opening
 capture. While the full player is visible, the hidden MiniPlayer settles to its
@@ -131,8 +132,10 @@ Glass HDR effects are opt-in and default to off. The Activity reads the persiste
 HDR, Liquid Glass and Reduce Transparency settings before creating Compose layers.
 HDR is requested only with Liquid Glass enabled and Reduce Transparency disabled;
 changing that effective policy recreates the Activity's material layers. Unsupported
-displays retain SDR output. Sheet content controls and their menus use a sheet-owned
-sampling source. Buttons retain the sheet toolbar's regular navigation material and interaction physics.
+displays retain SDR output. Control lenses sample their local Card or Sheet
+background. Sheet menus use a sheet-owned source, and the toolbar buttons retain
+their regular navigation material. Sheet content rebound settles independently
+of sheet dragging.
 
 Settings use framed `GlasmioGroupedList` sections and 16 dp horizontal row insets.
 Compact navigation, choice, and switch rows are 52 dp. Settings symbols use Glasmio's
