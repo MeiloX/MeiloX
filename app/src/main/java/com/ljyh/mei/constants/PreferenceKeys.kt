@@ -107,6 +107,7 @@ val MeshSubdivisionKey = intPreferencesKey("meshSubdivision")
 
 val LibraryStyleKey = stringPreferencesKey("libraryStyle")
 val LibraryDefaultPageKey = stringPreferencesKey("libraryDefaultPage")
+val MergeNavigationSearchKey = booleanPreferencesKey("appearance.mergeNavigationSearch")
 val KeepBottomBarExpandedKey = booleanPreferencesKey("appearance.keepBottomBarExpanded")
 val HorizontalSafeAreaEnabledKey = booleanPreferencesKey("appearance.horizontalSafeAreaEnabled")
 val BottomFloatingContentExtraSpacingKey = intPreferencesKey("appearance.bottomFloatingContentExtraSpacing")
@@ -114,8 +115,8 @@ const val DefaultBottomFloatingContentExtraSpacing = 0
 const val MaxBottomFloatingContentExtraSpacing = 64
 val LiquidGlassEnabledKey = booleanPreferencesKey("appearance.liquidGlassEnabled")
 val LegacyApiCompatibilityNoticeShownKey = booleanPreferencesKey("appearance.legacyApiCompatibilityNoticeShown")
-val GlassHdrEffectsKey = booleanPreferencesKey("appearance.glassHdrEffects")
 val GlassDiffusionKey = floatPreferencesKey("appearance.glassDiffusion")
+val GlassHdrEffectsKey = booleanPreferencesKey("appearance.glassHdrEffects")
 val ReduceTransparencyKey = booleanPreferencesKey("appearance.reduceTransparency")
 val ColorfulDetailBackgroundsKey = booleanPreferencesKey("appearance.colorfulDetailBackgrounds")
 val PredictiveBackAnimationEnabledKey = booleanPreferencesKey("appearance.predictiveBackAnimationEnabled")

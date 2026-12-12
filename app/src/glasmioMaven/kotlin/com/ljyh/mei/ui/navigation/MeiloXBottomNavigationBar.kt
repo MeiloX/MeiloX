@@ -19,6 +19,7 @@ internal fun <T> MeiloXBottomNavigationBar(
     @Suppress("UNUSED_PARAMETER") horizontal: Boolean,
     items: List<GlasmioTabItem<T>>,
     trailingItem: GlasmioTabItem<T>,
+    detachTrailingItem: Boolean,
     selectedKey: T,
     onSelected: (T) -> Unit,
     onReselect: (T) -> Unit,
@@ -32,6 +33,7 @@ internal fun <T> MeiloXBottomNavigationBar(
 ) = GlasmioNavigationBarWithTrailingItem(
     items = items,
     trailingItem = trailingItem,
+    detachTrailingItem = detachTrailingItem,
     selectedKey = selectedKey,
     onSelected = onSelected,
     onReselect = onReselect,

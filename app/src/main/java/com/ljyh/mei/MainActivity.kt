@@ -201,15 +201,16 @@ import com.ljyh.mei.constants.CloudMusicTabEnabledKey
 import com.ljyh.mei.constants.ListeningHistoryTabEnabledKey
 import com.ljyh.mei.constants.NavigationTabOrderKey
 import com.ljyh.mei.constants.KeepBottomBarExpandedKey
+import com.ljyh.mei.constants.MergeNavigationSearchKey
 import com.ljyh.mei.constants.HorizontalSafeAreaEnabledKey
 import com.ljyh.mei.constants.BottomFloatingContentExtraSpacingKey
 import com.ljyh.mei.constants.BottomBarHorizontalPadding
 import com.ljyh.mei.constants.MiniPlayerInlineVerticalTravel
 import com.ljyh.mei.constants.DefaultBottomFloatingContentExtraSpacing
 import com.ljyh.mei.constants.MaxBottomFloatingContentExtraSpacing
-import com.ljyh.mei.constants.GlassHdrEffectsKey
 import com.ljyh.mei.constants.GlassDiffusionKey
 import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
+import com.ljyh.mei.constants.GlassHdrEffectsKey
 import com.ljyh.mei.constants.LegacyApiCompatibilityNoticeShownKey
 import com.ljyh.mei.constants.LiquidGlassEnabledKey
 import com.ljyh.mei.constants.PredictiveBackAnimationEnabledKey
@@ -485,6 +486,7 @@ class MainActivity : ComponentActivity() {
             val colorfulPageBackgrounds = navigationPreferences?.let {
                 it[com.ljyh.mei.constants.ColorfulDetailBackgroundsKey] ?: true
             } ?: false
+            val mergeNavigationSearch = navigationPreferences?.get(MergeNavigationSearchKey) ?: false
             val keepBottomBarExpanded = navigationPreferences?.get(KeepBottomBarExpandedKey) ?: false
             val horizontalSafeAreaEnabled = navigationPreferences?.get(HorizontalSafeAreaEnabledKey) ?: true
             val bottomFloatingContentExtraSpacing =
@@ -865,7 +867,9 @@ class MainActivity : ComponentActivity() {
                     val showsBottomNavigation = shouldAllowNavigationBar && !topBarMode &&
                         selectionToolbar.content.value == null
                     SideEffect { navigationScrollAllowed.value = showsBottomNavigation }
-                    val inlineMiniPlayer = horizontalBarActive && showsBottomNavigation && navigationPreferences != null
+                    // A merged horizontal bar is centered and leaves no inline accessory slot.
+                    val supportsInlinePlayer = horizontalBarActive && !mergeNavigationSearch
+                    val inlineMiniPlayer = supportsInlinePlayer && showsBottomNavigation && navigationPreferences != null
                     // Route visibility must not reset the expanded/compact shape. This keeps a
                     // MiniNav compact while it fades out. The expanded preference overrides
                     // scrolling without changing which routes can display the navigation bar.
@@ -897,11 +901,15 @@ class MainActivity : ComponentActivity() {
                     }
 
                     val compactNavigationProgress = navigationScroll.compactProgress
+                    val miniPlayerVerticalTravel = if (topBarMode || supportsInlinePlayer) 0.dp else {
+                        MiniPlayerInlineVerticalTravel + (bottomNavigationSurfaceHeight - NavigationBarSurfaceHeight) / 2
+                    }
                     val expandedTabWidth = remember(horizontalBar) { mutableIntStateOf(0) }
-                    val accessoryLayout = remember(horizontalBar, inlineMiniPlayer, compactNavigationProgress, expandedTabWidth) {
+                    val accessoryLayout = remember(horizontalBar, inlineMiniPlayer, compactNavigationProgress, expandedTabWidth, miniPlayerVerticalTravel) {
                         horizontalBar?.let {
                             MiniPlayerAccessoryLayout(
                                 it.height, it.sideMargin, inlineMiniPlayer, expandedTabWidth, compactNavigationProgress,
+                                verticalTravel = miniPlayerVerticalTravel,
                             )
                         }
                     }
@@ -933,7 +941,6 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    val miniPlayerVerticalTravel = if (isLandscape) 0.dp else MiniPlayerInlineVerticalTravel
                     val miniPlayerChromeMotion = rememberMiniPlayerChromeMotion(
                         compact = shouldCompactMiniPlayer,
                         sheet = playerBottomSheetState,
@@ -1001,11 +1008,11 @@ class MainActivity : ComponentActivity() {
                     val reservedMiniPlayerHeight = if (playerDismissed) 0.dp else miniPlayerHeight
                     val expandedChromeHeight = bottomChromeReservation(
                         bottomNavigationSurfaceHeight, reservedMiniPlayerHeight,
-                        compact = false, inline = horizontalBarActive, miniPlayerTravel = miniPlayerVerticalTravel,
+                        compact = false, inline = supportsInlinePlayer, miniPlayerTravel = miniPlayerVerticalTravel,
                     )
                     val compactChromeHeight = bottomChromeReservation(
                         bottomNavigationSurfaceHeight, reservedMiniPlayerHeight,
-                        compact = true, inline = horizontalBarActive, miniPlayerTravel = miniPlayerVerticalTravel,
+                        compact = true, inline = supportsInlinePlayer, miniPlayerTravel = miniPlayerVerticalTravel,
                     )
                     SideEffect {
                         navigationScroll.reservationTravelPx = with(density) {
@@ -1836,6 +1843,7 @@ class MainActivity : ComponentActivity() {
                                     horizontalMargin = bottomNavigationHorizontalMargin,
                                     bottomMargin = navigationBottomMargin,
                                     onSearchBoundsChanged = { adaptiveNavigation.tabBarBounds.value = it },
+                                    mergeSearch = mergeNavigationSearch,
                                 )
                             }
                         }
@@ -2160,6 +2168,7 @@ private fun AnimatedBottomNavigationRow(
     horizontalMargin: Dp,
     bottomMargin: Dp,
     onSearchBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit = {},
+    mergeSearch: Boolean,
 ) {
     MeiloXBottomNavigationBar(
         horizontal = horizontal,
@@ -2168,7 +2177,8 @@ private fun AnimatedBottomNavigationRow(
         selectedKey = selectedKey,
         onExpand = onExpand,
         onSelected = { item -> if (item == Index.Search) onSearchClick() else onSelected(item) },
-        onReselect = onSelected,
+        detachTrailingItem = !mergeSearch,
+        onReselect = { item -> if (item == Index.Search) onSearchClick() else onSelected(item) },
         compactProgress = compactProgress,
         backdrop = backdrop,
         onItemBoundsChanged = { key, bounds -> if (key == Index.Search) onSearchBoundsChanged(bounds) },

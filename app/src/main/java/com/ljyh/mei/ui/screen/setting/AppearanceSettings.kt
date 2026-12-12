@@ -42,6 +42,7 @@ import com.ljyh.mei.constants.LibraryStyle
 import com.ljyh.mei.constants.LibraryStyleKey
 import com.ljyh.mei.constants.LibraryDefaultPageKey
 import com.ljyh.mei.constants.KeepBottomBarExpandedKey
+import com.ljyh.mei.constants.MergeNavigationSearchKey
 import com.ljyh.mei.constants.HorizontalSafeAreaEnabledKey
 import com.ljyh.mei.constants.BottomFloatingContentExtraSpacingKey
 import com.ljyh.mei.constants.DefaultBottomFloatingContentExtraSpacing
@@ -99,6 +100,7 @@ fun AppearanceSettings() {
     val (playlistHeader, setPlaylistHeader) = rememberPreference(PlaylistTrackTableHeaderKey, false)
     val (libraryStyle, setLibraryStyle) = rememberEnumPreference(LibraryStyleKey, LibraryStyle.Default)
     val (libraryDefaultPage, setLibraryDefaultPage) = rememberPreference(LibraryDefaultPageKey, "")
+    val (mergeNavigationSearch, setMergeNavigationSearch) = rememberPreference(MergeNavigationSearchKey, false)
     val (keepBottomBarExpanded, setKeepBottomBarExpanded) = rememberPreference(KeepBottomBarExpandedKey, false)
     val (horizontalSafeAreaEnabled, setHorizontalSafeAreaEnabled) =
         rememberPreference(HorizontalSafeAreaEnabledKey, true)
@@ -197,6 +199,13 @@ fun AppearanceSettings() {
                 SettingsEntry(stringResource(R.string.appearance_liquid_glass), LiquidGlassClearSymbol) {
                     Screen.LiquidGlassSettings.navigate(navController)
                 }
+                AppearanceToggle(
+                    R.string.appearance_merge_navigation_search,
+                    null,
+                    "magnifyingglass",
+                    mergeNavigationSearch,
+                    setMergeNavigationSearch,
+                )
                 AppearanceToggle(
                     R.string.appearance_fixed_bottom_bar,
                     R.string.appearance_fixed_bottom_bar_description,

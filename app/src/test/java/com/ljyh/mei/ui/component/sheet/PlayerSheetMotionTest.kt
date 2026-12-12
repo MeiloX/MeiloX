@@ -50,6 +50,9 @@ class PlayerSheetMotionTest {
         val layout = MiniPlayerAccessoryLayout(44.dp, 36.dp, true, tabWidth, progress)
         val density = Density(1f)
         val viewportWidth = 760
+        val stacked = layout.copy(inline = false, verticalTravel = 52.dp)
+        assertEquals(36 to 36, stacked.horizontalInsets(density, viewportWidth, 0f))
+        assertEquals(94 to 94, stacked.horizontalInsets(density, viewportWidth, 1f))
         val trailingEdge = viewportWidth - 36 - 44
 
         val frameWidths = listOf(0f to 320, .5f to 182, 1f to 44)

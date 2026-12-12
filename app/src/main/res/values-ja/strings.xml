@@ -1000,6 +1000,7 @@
   <string name="appearance_interface">インターフェース</string>
   <string name="appearance_horizontal_safe_area">左右のセーフエリア</string>
   <string name="appearance_fixed_bottom_bar">タブバーを展開したままにする</string>
+  <string name="appearance_merge_navigation_search">検索をナビゲーションバーに統合</string>
   <string name="appearance_fixed_bottom_bar_description">スクロール中も下部タブを展開したままにします。</string>
   <string name="appearance_liquid_glass">Liquid Glass</string>
   <string name="appearance_liquid_glass_description">光の屈折と流体ガラスの効果を使用します。オフにするとすりガラスになります。</string>

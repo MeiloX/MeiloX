@@ -146,13 +146,19 @@ internal data class MiniPlayerAccessoryLayout(
     val inline: Boolean,
     val expandedTabWidth: MutableIntState,
     val navigationProgress: State<Float>,
+    val verticalTravel: Dp = 0.dp,
 ) {
     private val gap = 14.dp
     val reservedSpace = 144.dp + gap * 2
 
-    fun horizontalInsets(density: Density, availableWidth: Int): Pair<Int, Int> = with(density) {
+    fun horizontalInsets(density: Density, availableWidth: Int, compactProgress: Float = 0f): Pair<Int, Int> = with(density) {
         val margin = sideMargin.roundToPx()
-        if (!inline) return@with margin to margin
+        if (!inline) {
+            val inset = if (verticalTravel > 0.dp) {
+                sideMargin + ((navigationHeight + CompactBottomControlSize) / 2 + gap) * compactProgress
+            } else sideMargin
+            return@with inset.roundToPx() to inset.roundToPx()
+        }
         val expandedWidth = expandedTabWidth.intValue
         if (expandedWidth <= 0) return@with availableWidth to 0
         val visibleWidth = lerp(

@@ -41,3 +41,40 @@ diff --git a/glasmio-scaffold/src/main/java/io/github/neoruaa/glasmio/scaffold/G
              val auxiliary = measurables[1].measure(Constraints.fixed(auxiliaryWidth, height))
              layout(width, height) {
                  val progress = if (detachTrailingItem) 0f else compactProgress.value.coerceIn(0f, 1f)
+diff --git a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/GlassBottomBar.kt b/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/GlassBottomBar.kt
+--- a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/GlassBottomBar.kt
++++ b/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/GlassBottomBar.kt
+@@ -20,2 +20,3 @@
+ import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+@@ -127,2 +128,3 @@
+
++val LocalEqualHorizontalTabs = staticCompositionLocalOf { false }
+ internal val LocalLiquidTabScale = staticCompositionLocalOf { { 1f } }
+@@ -391,6 +393,7 @@
+     val itemHeight = surfaceHeight - NavigationBarContentInset * 2
+-    val naturalTabWidths = if (isHorizontal) horizontalTabWidths(items) else null
++    val equalTabs = isHorizontal && LocalEqualHorizontalTabs.current
++    val naturalTabWidths = if (isHorizontal && !equalTabs) horizontalTabWidths(items) else null
+     val widthModifier = if (naturalTabWidths != null) {
+         Modifier.wrapContentWidth().width(naturalTabWidths.fold(NavigationBarContentInset * 2, Dp::plus))
+-    } else Modifier
++    } else if (equalTabs) Modifier.fillMaxWidth() else Modifier
+     val compactState = remember(compactProgress) {
+@@ -505,5 +508,8 @@
+         val paddingPx = with(density) { NavigationBarContentInset.toPx() }
+-        val expandedTabs = remember(fullWidthPx, paddingPx, density, tabItems.size, nativeShortItems, style, naturalTabWidths) {
++        val expandedTabs = remember(fullWidthPx, paddingPx, density, tabItems.size, nativeShortItems, style, naturalTabWidths, equalTabs) {
+             val contentWidthPx = fullWidthPx - paddingPx * 2f
+-            if (naturalTabWidths != null) {
++            if (equalTabs) {
++                val slot = contentWidthPx.coerceAtLeast(1f) / tabItems.size
++                NavigationTabGeometry(widthPx = slot, stepPx = slot)
++            } else if (naturalTabWidths != null) {
+                 val widthsPx = naturalTabWidths.map { with(density) { it.toPx() } }
+@@ -1420,3 +1426,3 @@
+     if (style == GlasmioNavigationBarStyle.Horizontal) Row(
+-        modifier.layout { measurable, constraints ->
++        if (LocalEqualHorizontalTabs.current) modifier else modifier.layout { measurable, constraints ->
+             val fraction = 1f - compactProgress.value.coerceIn(0f, 1f)

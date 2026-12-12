@@ -114,7 +114,7 @@ private fun Modifier.miniPlayerHorizontalPadding(
     accessoryLayout: MiniPlayerAccessoryLayout?,
 ): Modifier = layout { measurable, constraints ->
     val (start, end) = if (accessoryLayout != null) {
-        accessoryLayout.horizontalInsets(this, constraints.maxWidth)
+        accessoryLayout.horizontalInsets(this, constraints.maxWidth, compactProgress.value)
     } else {
         val horizontalPadding = (BottomBarHorizontalPadding +
             (MiniPlayerInlineHorizontalPadding - BottomBarHorizontalPadding) * compactProgress.value).roundToPx()
@@ -275,7 +275,7 @@ private fun MiniPlayerContent(
         cancelPressFeedback = sheetTransitioning,
         pressHighlight = remember(sheet) { { sheet?.collapsedPressHighlight } },
         morphProgress = contentProgress,
-        morphVerticalTravel = if (accessoryLayout != null) 0.dp else MiniPlayerInlineVerticalTravel,
+        morphVerticalTravel = accessoryLayout?.verticalTravel ?: MiniPlayerInlineVerticalTravel,
         style = GlassSurfaceStyle.Navigation,
         onClick = actions.onClick?.takeIf { hasTrack }?.let { expand ->
             {
