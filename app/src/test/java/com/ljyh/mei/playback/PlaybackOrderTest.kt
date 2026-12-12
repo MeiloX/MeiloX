@@ -336,6 +336,102 @@ class PlaybackOrderTest {
     }
 
     @Test
+    fun artistOffsetsRestoreHolesAndRespectTheActualLastPageWhenCountsDrift() = runBlocking {
+        for (estimate in listOf(320, 457, 645)) {
+            val provider = ContentProvider()
+            val router = SourceRouter(ProviderRegistry(listOf(provider)))
+            val tracks = (0 until 457).map { track(it.toString()) }
+            provider.load = { _, page ->
+                val rows = tracks.drop(page.offset).take(page.limit)
+                val end = page.offset + rows.size
+                SourcePage(rows, end < tracks.size, end.toString().takeIf { end < tracks.size })
+            }
+            val queue = SourceContentQueue(router, ArtistRef(provider.id, "artist"), "Artist",
+                tracks.take(30), nextCursor = "30", knownTotalCount = estimate, mediaItemFactory = { null })
+            queue.getInitialStatus()
+            assertEquals(estimate, queue.shuffleCount)
+            assertEquals(30..30, queue.nextShufflePage(300, limit = 1))
+            assertEquals(30..129, queue.nextShufflePage(170))
+            val loaded = queue.loadedTracks()
+            val context = requireNotNull(queue.snapshotContext(loaded.map { it.ref }))
+            assertEquals((0 until 30).toList() + (130 until 230) + 300, context.sourcePositions)
+            queue.release()
+            val restored = requireNotNull(SourceContentQueue.restore(router, context, "Artist", loaded, mediaItemFactory = { null }))
+            if (estimate > tracks.size) assertTrue(restored.nextShufflePage(615).isEmpty())
+            restored.loadAll()
+            assertEquals(tracks, restored.loadedTracks())
+            assertFalse(restored.hasGaps)
+            assertFalse(restored.hasNextPage())
+            val stale = requireNotNull(SourceContentQueue.restore(router, context, "Artist", loaded, mediaItemFactory = { null }))
+            val read = provider.load
+            provider.load = { route, page ->
+                if (page.offset == 300) SourcePage(listOf(track("changed")), true, "301") else read(route, page)
+            }
+            assertTrue(stale.nextPage() is Queue.Result.Error)
+            assertFalse(stale.hasNextPage())
+            assertEquals(loaded, stale.loadedTracks())
+        }
+    }
+
+    @Test
+    fun unavailableArtistOffsetsFallBackToTheOriginalCursorAndRejectRepeatedPages() = runBlocking {
+        val provider = ContentProvider()
+        val router = SourceRouter(ProviderRegistry(listOf(provider)))
+        val tracks = (0 until 30).map { track(it.toString()) }
+        val queue = SourceContentQueue(router, ArtistRef(provider.id, "artist"), "Artist", tracks,
+            nextCursor = "30", knownTotalCount = 400, mediaItemFactory = { null })
+        provider.load = { _, page ->
+            if (page.offset == 350) throw SourceException(SourceErrorCode.NOT_FOUND)
+            SourcePage(tracks, hasMore = true)
+        }
+        assertTrue(queue.nextShufflePage(350, 1).isEmpty())
+        assertNull(queue.shuffleCount)
+        assertEquals(PageRequest(30, 30, "30"), queue.nextPageRequest())
+        assertTrue(queue.nextPage() is Queue.Result.Error)
+        assertFalse(queue.hasNextPage())
+        assertEquals(tracks, queue.loadedTracks())
+    }
+
+    @Test
+    fun shuffledProgramPagesAdvancePastUnavailableRowsWithoutDuplicatingTheSample() = runBlocking {
+        val provider = ContentProvider()
+        val router = SourceRouter(ProviderRegistry(listOf(provider)))
+        val tracks = (0 until 310).map { track(it.toString()) }
+        val missing = setOf(31, 88, 150, 252, 309)
+        val queue = SourceContentQueue.forPages(router, "programs", "Podcast", tracks.take(30), 0, true,
+            "30", tracks.size, mediaItemFactory = { null }) { page ->
+            val start = page.cursor?.toInt() ?: page.offset
+            val end = minOf(tracks.size, start + page.limit)
+            SourcePage((start until end).filterNot { it in missing }.map(tracks::get), end < tracks.size, end.toString())
+        } as SourceContentQueue
+        queue.getInitialStatus()
+        queue.nextShufflePage(280, 1)
+        queue.nextShufflePage(159)
+        queue.nextShufflePage(91)
+        queue.loadAll()
+        assertEquals(tracks.filterIndexed { index, _ -> index !in missing }, queue.loadedTracks())
+        assertFalse(queue.hasGaps)
+        assertFalse(queue.hasNextPage())
+        assertNull(queue.snapshotContext(queue.loadedTracks().map { it.ref }))
+    }
+
+    @Test
+    fun opaqueArtistCursorsAreNeverGuessedDuringShuffle() = runBlocking {
+        val provider = ContentProvider()
+        val router = SourceRouter(ProviderRegistry(listOf(provider)))
+        val tracks = (0 until 120).map { track(it.toString()) }
+        provider.load = { _, page ->
+            assertEquals(PageRequest(30, 100, "opaque-30"), page)
+            SourcePage(tracks.drop(30))
+        }
+        val queue = SourceContentQueue(router, ArtistRef(provider.id, "artist"), "Artist",
+            tracks.take(30), nextCursor = "opaque-30", knownTotalCount = 120, mediaItemFactory = { null })
+        assertNull(queue.shuffleCount)
+        assertEquals(30 until 120, queue.nextShufflePage(null))
+        assertEquals(tracks, queue.loadedTracks())
+    }
+
+    @Test
     fun sourceQueueRoutesAlbumArtistAndLikedTracksWithAnExplicitProvider() = runBlocking {
         val provider = ContentProvider()
         val router = SourceRouter(ProviderRegistry(listOf(provider)))

@@ -36,9 +36,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.ljyh.mei.data.model.MediaMetadata
-import com.ljyh.mei.data.model.toMediaItem
 import com.ljyh.mei.data.model.toMediaMetadata
-import com.ljyh.mei.playback.queue.ListQueue
 import com.ljyh.mei.source.api.MusicProvider
 import com.ljyh.mei.source.api.ProviderIds
 import com.ljyh.mei.source.api.SourceErrorCode
@@ -147,9 +145,7 @@ fun SourceCatalogScreen(title: String, viewModel: SourceSearchViewModel, showPro
         }
         SourceTrackResults(state, providers,
             onPlay = { tracks, index ->
-                val items = tracks.map { track -> track.toMediaMetadata().toMediaItem().let { it.mediaId to it } }
-                player?.playQueue(ListQueue(id = "source-$selectedId-${state.query}", title = state.query,
-                    items = items, startIndex = index, position = 0))
+                viewModel.playbackQueue(tracks, index, state.query)?.let { player?.playQueue(it) }
             }, onLoadMore = viewModel::loadMore, onRetry = { viewModel.search(state.query, force = true) })
     }
 }

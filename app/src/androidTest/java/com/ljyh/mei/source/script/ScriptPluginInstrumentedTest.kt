@@ -1110,6 +1110,7 @@ class ScriptPluginInstrumentedTest {
                 provider.album(album)
                 assertEquals(30, calls.last().second.get("metadataLimit").asInt)
                 val before = calls.size
+                assertEquals((1..90).map { "a$it" } + "a1", provider.albumTrackIds(album)?.map { it.trackId })
                 provider.albumTracks(album, PageRequest(limit = 30))
                 assertEquals(before, calls.size)
                 val page2 = provider.albumTracks(album, PageRequest(offset = 30, limit = 30, cursor = "30"))
@@ -1125,6 +1126,7 @@ class ScriptPluginInstrumentedTest {
                 assertEquals(0, calls.count { it.first == "album.tracks" })
                 val legacy = AlbumRef(provider.id, "legacy")
                 provider.album(legacy)
+                assertNull(provider.albumTrackIds(legacy))
                 assertEquals("legacy-song", provider.albumTracks(legacy, PageRequest(limit = 30)).items.single().ref.trackId)
                 assertEquals(1, calls.count { it.first == "album.tracks" })
                 try { provider.album(AlbumRef(provider.id, "partial")); fail("Partial indexes must not truncate albums") }

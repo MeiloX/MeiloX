@@ -38,12 +38,13 @@ import com.ljyh.mei.R
 import com.ljyh.mei.source.api.ProviderIds
 import com.ljyh.mei.source.shared.OnlineCloudPage as CloudMusicPage
 import com.ljyh.mei.source.shared.OnlineCloudSong as CloudSong
-import com.ljyh.mei.data.model.toMediaMetadata
-import com.ljyh.mei.data.model.toMediaItem
+import com.ljyh.mei.source.api.SourcePage
+import com.ljyh.mei.source.core.SourceRouter
 import com.ljyh.mei.source.shared.SharedOnlineRepository
 import com.ljyh.mei.source.shared.SharedOnlineSession
 import com.ljyh.mei.source.shared.lostAccountAccess
-import com.ljyh.mei.playback.queue.ListQueue
+import com.ljyh.mei.playback.queue.Queue
+import com.ljyh.mei.playback.queue.SourceContentQueue
 import com.ljyh.mei.ui.component.AutomaticPagination
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.globalProfileHeaderAction
@@ -93,17 +94,20 @@ class CloudMusicViewModel internal constructor(
     private val uploadSong: suspend (Uri, (Long, Long) -> Unit) -> Unit,
     private val pickAndUpload: suspend () -> Unit = { throw com.ljyh.mei.source.api.SourceException(com.ljyh.mei.source.api.SourceErrorCode.UNSUPPORTED) },
     private val loadFreshPage: suspend (Int) -> CloudMusicPage = loadPage,
+    private val router: SourceRouter? = null,
+    private val session: SharedOnlineSession? = null,
 ) : ViewModel() {
     @Inject
-    constructor(repository: SharedOnlineRepository, savedStateHandle: androidx.lifecycle.SavedStateHandle) : this(
-        repository.screen("cloud-music", savedStateHandle["providerId"]),
+    constructor(repository: SharedOnlineRepository, savedStateHandle: androidx.lifecycle.SavedStateHandle, router: SourceRouter) : this(
+        repository.screen("cloud-music", savedStateHandle["providerId"]), router,
     )
-    internal constructor(repository: SharedOnlineSession) : this(
+    internal constructor(repository: SharedOnlineSession, router: SourceRouter) : this(
         { offset -> repository.cloudSongs(offset = offset, limit = if (offset == 0) 30 else 200) },
         repository::deleteCloudSong,
         { _, _ -> repository.uploadCloudSong() },
         repository::uploadCloudSong,
         { offset -> repository.cloudSongs(offset = offset, limit = if (offset == 0) 30 else 200, refresh = true) },
+        router, repository,
     ) {
         viewModelScope.launch { repository.sessionChanges.collect { owner ->
             if (owner.isBlank()) synchronized(lock) {
@@ -130,6 +134,29 @@ class CloudMusicViewModel internal constructor(
     init { startRead(refresh = false) }
 
     fun refresh() = startRead(refresh = true)
+
+    internal fun playbackQueue(title: String, selectedId: String, query: String = ""): Queue? {
+        val catalog = router ?: return null
+        val source = session ?: return null
+        val page = state.value.page ?: return null
+        val playable = page.songs.filter { it.trackId != null && it.matchesCloudQuery(query) }
+        val index = playable.indexOfFirst { it.id == selectedId }
+        if (index < 0) return null
+        val seen = page.songs.mapTo(mutableSetOf()) { it.id }
+        return SourceContentQueue.forPages(catalog, "cloud", title, playable.mapNotNull { it.track }, index,
+            page.hasMore, page.nextOffset.toString()) { request ->
+            var offset = requireNotNull(request.cursor).toInt()
+            var more: Boolean
+            val songs = mutableListOf<com.ljyh.mei.source.api.Track>()
+            do {
+                val next = source.cloudSongs(offset, request.limit)
+                more = next.hasMore && next.nextOffset > offset
+                offset = next.nextOffset
+                next.songs.filter { seen.add(it.id) && it.matchesCloudQuery(query) }.mapNotNullTo(songs) { it.track }
+            } while (more && songs.isEmpty())
+            SourcePage(songs, more, offset.toString())
+        }
+    }
 
     private fun startRead(refresh: Boolean) {
         val job = synchronized(lock) {
@@ -393,7 +420,7 @@ fun CloudMusicScreen(
                         ) { Text(stringResource(R.string.delete)) }
                     }) else null,
                     onClick = if (song.trackId == null) null else ({
-                        cloudPlaybackQueue("cloud", cloudTitle, songs, song.id)?.let { playerConnection?.playQueue(it) }
+                        viewModel.playbackQueue(cloudTitle, song.id)?.let { playerConnection?.playQueue(it) }
                     }),
                 )
             }
@@ -448,15 +475,8 @@ internal fun CloudMusicUiState.withCloudPage(incoming: CloudMusicPage): CloudMus
     )
 }
 
-internal fun cloudPlaybackQueue(id: String, title: String, songs: List<CloudSong>, selectedId: String): ListQueue? {
-    val playable = songs.filter { it.trackId != null }
-    val index = playable.indexOfFirst { it.id == selectedId }
-    if (index < 0) return null
-    val items = playable.mapNotNull { song ->
-        song.track?.toMediaMetadata()?.toMediaItem()?.let { it.mediaId to it }
-    }
-    return ListQueue(id, title, items, index)
-}
+internal fun CloudSong.matchesCloudQuery(query: String): Boolean =
+    query.isBlank() || name.contains(query, true) || artist.contains(query, true) || album.contains(query, true)
 
 private fun formatBytes(value: Long): String = when {
     value >= 1_073_741_824 -> "%.1f GB".format(value / 1_073_741_824.0)

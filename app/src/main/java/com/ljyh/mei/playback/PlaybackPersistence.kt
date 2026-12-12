@@ -123,6 +123,7 @@ data class SourceContentQueueSnapshot(
     @field:SerializedName("precedingTracks") val precedingTracks: List<Track>? = null,
     @field:SerializedName("insertedIndices") val insertedIndices: List<Int>? = null,
     @field:SerializedName("appendedStart") val appendedStart: Int? = null,
+    @field:SerializedName("sourcePositions") val sourcePositions: List<Int>? = null,
 )
 
 data class PlaybackItemSnapshot(

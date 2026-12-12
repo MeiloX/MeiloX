@@ -399,6 +399,12 @@ internal class ScriptMusicProvider(
             (catalog.albumSnapshot(read.owner, ref.albumId) { ensureCatalog(read) } ?: loadAlbum(ref, read)).album
         }
     }
+    override suspend fun albumTrackIds(ref: AlbumRef): List<TrackRef>? = validated {
+        requireRef(ref)
+        catalogRead { read ->
+            catalog.albumSnapshot(read.owner, ref.albumId) { ensureCatalog(read) }?.ids
+        }
+    }
     override suspend fun albumTracks(ref: AlbumRef, page: PageRequest): SourcePage<Track> = validated {
         requireRef(ref)
         catalogRead { read ->

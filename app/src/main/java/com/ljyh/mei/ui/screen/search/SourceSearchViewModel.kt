@@ -2,6 +2,8 @@ package com.ljyh.mei.ui.screen.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ljyh.mei.playback.queue.Queue
+import com.ljyh.mei.playback.queue.SourceContentQueue
 import com.ljyh.mei.source.api.TypedSearchCapability
 import com.ljyh.mei.source.api.LibraryCapability
 import com.ljyh.mei.source.api.FeedCapability
@@ -23,6 +25,7 @@ import com.ljyh.mei.source.core.SourceRouter
 import com.ljyh.mei.source.core.SourceSettings
 import com.ljyh.mei.source.script.ScriptMusicProvider
 import com.ljyh.mei.ui.screen.Screen
+import com.ljyh.mei.ui.screen.source.hasTrackPrefix
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import com.ljyh.mei.source.shared.SharedOnlineRepository
@@ -174,6 +177,26 @@ class SourceSearchViewModel @Inject constructor(
 
     fun loadMore() {
         if (mutableState.value.hasMore && !mutableState.value.loading) loadPage(append = true)
+    }
+
+    internal fun playbackQueue(visible: List<Track>, index: Int, title: String): Queue? {
+        val displayed = state.value
+        val tracks = displayed.tracks
+        if (index !in visible.indices || !tracks.hasTrackPrefix(visible) || contentType != ContentType.TRACK) return null
+        val source = tracks[index].ref.providerId
+        if (source != currentProviderId()) return null
+        val catalog = router
+        val query = displayed.query
+        val seen = tracks.mapTo(mutableSetOf()) { it.ref }
+        val cursors = seenCursors.toMutableSet()
+        var nextOffset = offset
+        return SourceContentQueue.forPages(catalog, "source-search:$source:$query", title, tracks, index,
+            displayed.hasMore, displayed.nextCursor) { request ->
+            val page = catalog.search(source, query, ContentType.TRACK, PageRequest(nextOffset, request.limit, request.cursor))
+            val songs = page.items.filterIsInstance<SourceItem.TrackItem>().map { it.track }.filter { seen.add(it.ref) }
+            nextOffset += page.items.size
+            SourcePage(songs, page.hasMore && songs.isNotEmpty() && page.nextCursor?.let(cursors::add) != false, page.nextCursor)
+        }
     }
 
     fun refreshOnPull() {

@@ -174,7 +174,7 @@ fun LocalSongListScreen(
                             songs = songs,
                             title = title,
                             filterType = filterType,
-                            onPlayAll = { playerConnection.playQueue(buildQueue(0)) },
+                            onPlayAll = { playerConnection.playQueue(buildQueue(), randomStart = true) },
                         )
                     }
                     PlaylistTrackList(
@@ -209,7 +209,7 @@ fun LocalSongListScreen(
                             songs = songs,
                             title = title,
                             filterType = filterType,
-                            onPlayAll = { playerConnection.playQueue(buildQueue(0)) },
+                            onPlayAll = { playerConnection.playQueue(buildQueue(), randomStart = true) },
                         )
                     },
                     onTrackClick = { track, index ->

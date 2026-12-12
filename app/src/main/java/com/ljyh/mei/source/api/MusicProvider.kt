@@ -114,4 +114,5 @@ data class SourceTrackIndex(val playlistId: String, val ids: List<TrackRef>)
 /** Complete source identities are independent of metadata pagination. */
 interface CatalogIndexCapability {
     suspend fun completeTrackIds(playlistId: String, collection: LibraryCollection? = null): SourceTrackIndex?
+    suspend fun albumTrackIds(ref: AlbumRef): List<TrackRef>? = null
 }

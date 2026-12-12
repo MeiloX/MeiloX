@@ -8,6 +8,7 @@ import com.ljyh.mei.playback.QueueSourceSession
 import com.ljyh.mei.source.api.AccountRevisionCapability
 import com.ljyh.mei.source.api.AlbumRef
 import com.ljyh.mei.source.api.ArtistRef
+import com.ljyh.mei.source.api.CatalogIndexCapability
 import com.ljyh.mei.source.api.ContentRef
 import com.ljyh.mei.source.api.ContentType
 import com.ljyh.mei.source.api.LibraryCollection
@@ -58,6 +59,8 @@ class SourceContentQueue private constructor(
     initialAccountRevision: String?,
     private val mediaItemFactory: (Track) -> MediaItem?,
     private val recoveryContext: SourceContentQueueSnapshot? = null,
+    private var pageLoader: (suspend (PageRequest) -> SourcePage<Track>)? = null,
+    queueId: String? = null,
 ) : Queue {
     constructor(
         router: SourceRouter,
@@ -76,7 +79,7 @@ class SourceContentQueue private constructor(
     ) : this(router, contentRef.providerId, contentRef, null, title, initialTracks, startIndex,
         hasMore, nextCursor, nextOffset, pageSize, knownTotalCount, account, initialAccountRevision, mediaItemFactory)
 
-    override val id: String = "source-content:${providerId.length}:$providerId:" +
+    override val id: String = queueId ?: "source-content:${providerId.length}:$providerId:" +
         (contentRef?.let { "${it.type.wireName}:${it.contentId}" } ?: "library:${libraryCollection?.name}")
     override val preloadItem: String? = null
     override val playlistSource: PlaylistQueueSource? = when (val ref = contentRef) {
@@ -97,7 +100,7 @@ class SourceContentQueue private constructor(
         account?.sessionRevision?.takeIf { revisionProvider != null }
     private var accountBound = account != null
     private var boundAccount = account
-    private var more = hasMore && (nextCursor != null || recoveryContext?.hasMore == true ||
+    private var more = hasMore && (contentRef is ArtistRef || nextCursor != null || recoveryContext?.hasMore == true ||
         knownTotalCount == null || tracks.size < knownTotalCount)
     private var cursor = nextCursor
     private var offset = nextOffset
@@ -105,7 +108,12 @@ class SourceContentQueue private constructor(
     private var released = false
     private var cloudOrdered = recoveryContext?.hasMore == false && recoveryContext.precedingTracks.isNullOrEmpty()
     private var terminalFailure: Throwable? = null
+    private var positions = recoveryContext?.sourcePositions
+    private val skippedPositions = mutableSetOf<Int>()
     private var recoveryPending = recoveryContext != null
+    private var offsetLimit = knownTotalCount
+    private var lastOffsetHasMore = true
+    private var lastPageStart = tracks.size
     private var canonicalShuffleRefs: List<TrackRef>? = null
     private var canonicalShuffleOwner: QueueSourceSession? = null
     private var flight: PageFlight? = null
@@ -133,6 +141,35 @@ class SourceContentQueue private constructor(
     internal fun nextPageRequest(): PageRequest = synchronized(lock) { PageRequest(offset, pageSize, cursor) }
     internal val hasCloudOrder: Boolean get() = synchronized(lock) { cloudOrdered }
     internal val playbackPageSize: Int get() = pageSize
+    internal val hasGaps: Boolean get() = synchronized(lock) { positions != null }
+    internal val shuffleCount: Int? get() = synchronized(lock) {
+        offsetLimit?.takeIf { total ->
+            more && (!recoveryPending || positions != null) && total in (tracks.size + 1)..MAX_SHUFFLE_POSITIONS &&
+                offset == tracks.size && (cursor == null || cursor == offset.toString())
+        }
+    }
+
+    internal fun sourcePositions(): List<Int> = synchronized(lock) { positions ?: tracks.indices.toList() }
+
+    internal fun nextShufflePosition(order: List<Int>): Int? = synchronized(lock) {
+        val loaded = positions
+        order.firstOrNull { index ->
+            index !in skippedPositions && if (loaded == null) index >= tracks.size else loaded.binarySearch(index) < 0
+        }
+    }
+
+    internal suspend fun albumTrackIds(): List<TrackRef>? {
+        val ref = contentRef as? AlbumRef ?: return null
+        val catalog = boundProvider as? CatalogIndexCapability ?: return null
+        if (hasCloudOrder || !hasNextPage()) return null
+        if (!isSourceCurrent()) staleAccount()
+        val ids = catalog.albumTrackIds(ref) ?: return null
+        if (!isSourceCurrent()) staleAccount()
+        return synchronized(lock) {
+            ids.takeIf { it.size > tracks.size && it.all { id -> id.providerId == providerId } &&
+                tracks.indices.all { index -> tracks[index].ref == it[index] } }
+        }
+    }
 
     /** Only an explicit complete source identity response can populate this lifecycle cache. */
     internal suspend fun canonicalShuffleInput(): Pair<List<TrackRef>, QueueSourceSession?>? {
@@ -181,7 +218,7 @@ class SourceContentQueue private constructor(
     }
 
     init {
-        require(contentRef is AlbumRef || contentRef is ArtistRef || contentRef is PlaylistRef ||
+        require(pageLoader != null || contentRef is AlbumRef || contentRef is ArtistRef || contentRef is PlaylistRef ||
             contentRef == null && libraryCollection?.type == ContentType.TRACK)
         require(providerId.isNotBlank() && pageSize in 1..100 && nextOffset >= initialTracks.size)
         require(startIndex >= 0 && (initialTracks.isEmpty() || startIndex < initialTracks.size))
@@ -223,7 +260,20 @@ class SourceContentQueue private constructor(
     /** Concurrent callers share one request and never advance two pages for one boundary. */
     override suspend fun nextPage(): Queue.Result<List<String>> = nextPage(pageSize)
 
-    private suspend fun nextPage(limit: Int): Queue.Result<List<String>> = coroutineScope {
+    internal suspend fun nextShufflePage(target: Int?, limit: Int = 100): IntRange {
+        return when (val result = nextPage(limit, target)) {
+            is Queue.Result.Error -> throw result.exception ?: SourceException(SourceErrorCode.UNAVAILABLE)
+            is Queue.Result.Success -> synchronized(lock) { lastPageStart until lastPageStart + result.data.size }
+        }
+    }
+
+    internal fun pageItems(range: IntRange): List<Pair<String, MediaItem?>> = synchronized(lock) {
+        val loaded = (mutableState.value as? Queue.QueueState.Loaded)?.items
+        if (loaded != null && lastPageStart == range.first && loaded.size == range.count()) return@synchronized loaded
+        range.map { index -> tracks[index].let { TrackRefCodec.mediaId(it.ref) to mediaItemFactory(it) } }
+    }
+
+    private suspend fun nextPage(limit: Int, target: Int? = null): Queue.Result<List<String>> = coroutineScope {
         val (request, owner) = synchronized(lock) {
             flight?.let { return@synchronized it to false }
             if (released || !more || !providerMatches()) {
@@ -256,7 +306,7 @@ class SourceContentQueue private constructor(
             return result
         }
         try {
-            val result = withContext(Dispatchers.IO) { loadPage(request, limit) }
+            val result = withContext(Dispatchers.IO) { loadPage(request, limit, target) }
             request.result.complete(result)
             result
         } catch (error: CancellationException) {
@@ -282,14 +332,20 @@ class SourceContentQueue private constructor(
         }
     }
 
-    private suspend fun loadPage(request: PageFlight, limit: Int): Queue.Result<List<String>> {
+    private suspend fun loadPage(request: PageFlight, limit: Int, target: Int?): Queue.Result<List<String>> {
         checkAccountAndProvider()
         recoverCursor(request)
         val pageRequest = synchronized(lock) {
             if (!more) return Queue.Result.Success(emptyList())
-            PageRequest(offset, limit, cursor)
+            pageRequestLocked(limit, target)
         }
-        val page = fetchPage(pageRequest)
+        val page = try {
+            fetchPage(pageRequest)
+        } catch (error: SourceException) {
+            val skippedAhead = synchronized(lock) { pageRequest.offset > (positions?.last() ?: offset) }
+            if (!skippedAhead || error.code != SourceErrorCode.NOT_FOUND && error.code != SourceErrorCode.UNSUPPORTED) throw error
+            SourcePage(emptyList())
+        }
         currentCoroutineContext().ensureActive()
         checkAccountAndProvider()
         val items = page.items.map { track -> TrackRefCodec.mediaId(track.ref) to mediaItemFactory(track) }
@@ -300,19 +356,71 @@ class SourceContentQueue private constructor(
             }
             if (page.items.size > pageRequest.limit || page.items.any { it.ref.providerId != providerId }) invalidPage()
             val refs = page.items.map { it.ref }
-            val repeatedOffsetPage = page.nextCursor == null && knownTotalCount == null && refs in seenPages
-            if (page.hasMore && (refs.isEmpty() || repeatedOffsetPage ||
-                    page.nextCursor != null && page.nextCursor in seenCursors)) invalidPage()
-            tracks.addAll(page.items)
-            offset += page.items.size
-            cursor = page.nextCursor
-            page.nextCursor?.let(seenCursors::add)
+            val repeatedOffsetPage = page.nextCursor == null && (knownTotalCount == null || contentRef is ArtistRef) && refs in seenPages
+            if (page.hasMore && repeatedOffsetPage) invalidPage()
+            if (positions != null || pageRequest.offset != offset) {
+                if (!insertOffsetPageLocked(pageRequest, page)) {
+                    offsetLimit = null
+                    publishLoadedLocked(itemsLocked(startIndex))
+                    return@synchronized Queue.Result.Success(emptyList())
+                }
+            } else {
+                if (page.hasMore && (refs.isEmpty() || page.nextCursor != null && page.nextCursor in seenCursors)) invalidPage()
+                lastPageStart = tracks.size
+                tracks.addAll(page.items)
+                offset += page.items.size
+                cursor = page.nextCursor
+                page.nextCursor?.let(seenCursors::add)
+                more = page.hasMore && page.items.isNotEmpty() &&
+                    (contentRef is ArtistRef || page.nextCursor != null || knownTotalCount == null || tracks.size < knownTotalCount)
+            }
             if (refs.isNotEmpty()) seenPages.add(refs)
-            more = page.hasMore && page.items.isNotEmpty() &&
-                (page.nextCursor != null || knownTotalCount == null || tracks.size < knownTotalCount)
+            if (!more) pageLoader = null
             publishLoadedLocked(items)
             Queue.Result.Success(items.map { it.first })
         }
+    }
+
+    private fun insertOffsetPageLocked(request: PageRequest, page: SourcePage<Track>): Boolean {
+        val previous = positions ?: tracks.indices.toList()
+        val insertion = -previous.binarySearch(request.offset) - 1
+        val end = request.offset + page.items.size
+        val rawEnd = if (pageLoader != null) page.nextCursor?.toIntOrNull() ?: end else end
+        if (insertion < 0 || rawEnd !in end..(request.offset + request.limit) ||
+            rawEnd > (previous.getOrNull(insertion) ?: Int.MAX_VALUE)) invalidPage()
+        if (rawEnd == request.offset || page.hasMore && page.nextCursor != null && page.nextCursor != rawEnd.toString()) {
+            if (request.offset <= previous.last()) invalidPage()
+            return false
+        }
+        val updated = previous.toMutableList().apply { addAll(insertion, (request.offset until end).toList()) }
+        skippedPositions.addAll(end until rawEnd)
+        if (insertion == previous.size && rawEnd > (skippedPositions.maxOrNull() ?: -1)) {
+            lastOffsetHasMore = page.hasMore
+            if (!page.hasMore) offsetLimit = rawEnd
+        }
+        val covered = maxOf(updated.last(), skippedPositions.maxOrNull() ?: -1) + 1
+        positions = updated.takeUnless { covered == it.size + skippedPositions.size }
+        lastPageStart = insertion
+        tracks.addAll(insertion, page.items)
+        offset = if (positions == null) covered else tracks.size
+        cursor = offset.takeIf { it != tracks.size }?.toString()
+        more = positions != null || lastOffsetHasMore
+        return true
+    }
+
+    private fun pageRequestLocked(limit: Int, target: Int?): PageRequest {
+        val indices = positions?.let { if (skippedPositions.isEmpty()) it else (it + skippedPositions).sorted() }
+        if (indices == null && (target == null || shuffleCount == null || target < offset + limit)) {
+            return PageRequest(offset, limit, cursor)
+        }
+        val desired = target?.takeIf { it < (offsetLimit ?: 0) }
+            ?: indices?.indices?.firstOrNull { indices[it] != it } ?: offset
+        val insertion = indices?.binarySearch(desired)?.let { -it - 1 } ?: tracks.size
+        if (insertion < 0) invalidPage()
+        val gapStart = indices?.getOrNull(insertion - 1)?.plus(1) ?: offset
+        val start = gapStart + (desired - gapStart) / limit * limit
+        val gapEnd = indices?.getOrNull(insertion) ?: Int.MAX_VALUE
+        return PageRequest(start, minOf(limit, gapEnd - start))
     }
 
     /** Rebuild opaque cursors in memory and prove that the restored prefix still owns this page. */
@@ -326,7 +434,14 @@ class SourceContentQueue private constructor(
         while (replayOffset < saved.nextOffset) {
             currentCoroutineContext().ensureActive()
             checkAccountAndProvider()
-            val page = PageRequest(replayOffset, minOf(pageSize, saved.nextOffset - replayOffset), replayCursor)
+            val page = if (saved.sourcePositions == null) {
+                PageRequest(replayOffset, minOf(pageSize, saved.nextOffset - replayOffset), replayCursor)
+            } else {
+                val start = saved.sourcePositions[replayOffset]
+                var length = 1
+                while (length < 100 && saved.sourcePositions.getOrNull(replayOffset + length) == start + length) length++
+                PageRequest(start, length)
+            }
             val result = fetchPage(page)
             currentCoroutineContext().ensureActive()
             checkAccountAndProvider()
@@ -341,15 +456,16 @@ class SourceContentQueue private constructor(
         }
         synchronized(lock) {
             if (released || generation != request.generation || !providerMatches()) staleAccount()
-            cursor = replayCursor
-            more = more && replayHasMore
+            cursor = replayCursor.takeIf { positions == null }
+            lastOffsetHasMore = replayHasMore
+            more = more && (positions != null || replayHasMore)
             recoveryPending = false
             seenCursors.addAll(replayCursors)
             publishLoadedLocked(itemsLocked())
         }
     }
 
-    private suspend fun fetchPage(page: PageRequest): SourcePage<Track> = when (val ref = contentRef) {
+    private suspend fun fetchPage(page: PageRequest): SourcePage<Track> = pageLoader?.invoke(page) ?: when (val ref = contentRef) {
         is AlbumRef -> router.albumTracks(ref, page)
         is ArtistRef -> router.artistTracks(ref, page)
         is PlaylistRef -> router.playlistTracks(ref, page)
@@ -434,7 +550,8 @@ class SourceContentQueue private constructor(
         windowStart: Int = 0,
         insertedIndices: List<Int> = emptyList(),
     ): SourceContentQueueSnapshot? = synchronized(lock) {
-        if (released || !providerMatches() || visibleRefs.isEmpty() || visibleRefs.any { it.providerId != providerId }) return@synchronized null
+        if (contentRef == null && libraryCollection == null || released || !providerMatches() || visibleRefs.isEmpty() ||
+            visibleRefs.any { it.providerId != providerId }) return@synchronized null
         val start = if (cloudOrdered) 0 else windowStart
         val end = start + visibleRefs.size
         if (!cloudOrdered && (start !in 0..tracks.size || end !in start..tracks.size ||
@@ -456,7 +573,8 @@ class SourceContentQueue private constructor(
             insertedIndices = insertedIndices.takeIf { it.isNotEmpty() },
             pageSize = pageSize,
             hasMore = !ownerOnly,
-            knownTotalCount = if (ownerOnly) null else knownTotalCount,
+            knownTotalCount = if (ownerOnly) null else offsetLimit,
+            sourcePositions = positions?.takeIf { !ownerOnly && it[end - 1] >= end }?.take(end),
             accountFingerprint = fingerprint,
         )
     }
@@ -523,6 +641,9 @@ class SourceContentQueue private constructor(
         flight?.result?.cancel()
         flight = null
         tracks.clear()
+        positions = null
+        pageLoader = null
+        skippedPositions.clear()
         savedPrefix = emptyList()
         mutableState.value = Queue.QueueState.Completed
     }
@@ -530,6 +651,7 @@ class SourceContentQueue private constructor(
     /** Cancelling remote work does not change the media items already held by the player. */
     override fun release() = synchronized(lock) {
         released = true
+        pageLoader = null
         generation++
         more = false
         clearCanonicalShuffleInputLocked()
@@ -544,6 +666,27 @@ class SourceContentQueue private constructor(
     }
 
     companion object {
+        private const val MAX_SHUFFLE_POSITIONS = 100_000
+
+        internal fun forPages(
+            router: SourceRouter,
+            id: String,
+            title: String,
+            tracks: List<Track>,
+            startIndex: Int,
+            hasMore: Boolean,
+            nextCursor: String? = null,
+            knownTotalCount: Int? = null,
+            accountRevision: String? = null,
+            mediaItemFactory: (Track) -> MediaItem? = { it.toMediaMetadata().toMediaItem() },
+            load: suspend (PageRequest) -> SourcePage<Track>,
+        ): Queue {
+            if (!hasMore) return ListQueue(id, title, tracks.map { TrackRefCodec.mediaId(it.ref) to mediaItemFactory(it) }, startIndex)
+            return SourceContentQueue(router, tracks.first().ref.providerId, null, null, title, tracks, startIndex,
+                true, nextCursor, tracks.size, 30, knownTotalCount, null, accountRevision, mediaItemFactory,
+                pageLoader = load, queueId = id)
+        }
+
         /** Attaches to existing media items; network validation is deferred until remote continuation. */
         fun restore(
             router: SourceRouter,
@@ -559,6 +702,10 @@ class SourceContentQueue private constructor(
             require(context.loadedCount > 0 && context.loadedCount == initialTracks.size)
             require(context.nextOffset == context.loadedCount && context.pageSize in 1..100)
             require(context.knownTotalCount == null || context.knownTotalCount >= 0)
+            context.sourcePositions?.let { positions ->
+                require(context.hasMore && positions.size == initialTracks.size && positions.first() == 0)
+                require(positions.last() < MAX_SHUFFLE_POSITIONS && positions.zipWithNext().all { (left, right) -> left < right })
+            }
             val ref: ContentRef? = when (context.contentType) {
                 ContentType.PLAYLIST.wireName -> PlaylistRef(provider.id, requireNotNull(context.contentId))
                 ContentType.ALBUM.wireName -> AlbumRef(provider.id, requireNotNull(context.contentId))

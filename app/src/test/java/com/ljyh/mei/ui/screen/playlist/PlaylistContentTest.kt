@@ -15,6 +15,7 @@ import com.google.gson.Gson
 import com.ljyh.mei.data.model.MediaMetadata
 import com.ljyh.mei.data.model.room.SourceTrackSearchIndex
 import com.ljyh.mei.di.dao.SourceTrackSearchIndexDao
+import com.ljyh.mei.playback.queue.SourceContentQueue
 import com.ljyh.mei.utils.playlistCoverWithoutOverlays
 import com.ljyh.mei.data.model.PlaylistDetail
 import com.ljyh.mei.data.model.PlaylistOrderChangedException
@@ -937,6 +938,17 @@ class PlaylistContentTest {
                 assertEquals(listOf(0, 30), provider.pageRequests.map { it.offset })
                 assertEquals(provider.tracks.take(60).map { it.ref }, model.state.value.items.map { it.ref })
                 assertTrue(model.state.value.hasMore)
+                val visible = provider.tracks.take(30)
+                val queue = model.pagedQueue(request, visible, 4, "Songs") as SourceContentQueue
+                assertEquals(4, queue.startIndex)
+                assertEquals(provider.tracks.take(60), queue.loadedTracks())
+                assertNull(model.pagedQueue(request, visible.reversed(), 4, "Songs"))
+                assertNull(model.pagedQueue(request, visible, 30, "Songs"))
+                if (request is SourceContentRequest.Library) {
+                    val filtered = model.filteredLibraryQueue(visible.filter { "1" in it.title }, 1, "Songs", "1") as SourceContentQueue
+                    assertEquals(provider.tracks.take(60).filter { "1" in it.title }, filtered.loadedTracks())
+                    assertEquals(1, filtered.startIndex)
+                }
             }
         } finally {
             try { model.viewModelScope.coroutineContext[Job]?.cancelAndJoin() }
