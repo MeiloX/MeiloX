@@ -36,8 +36,13 @@ internal fun sourceContentSupported(ref: ContentRef, providers: List<MusicProvid
 internal fun SourceTrackActionMessage(viewModel: SourceContentViewModel) {
     val message by viewModel.message.collectAsState()
     GlasmioAlertDialog(visible = message != null, onDismissRequest = viewModel::dismissMessage,
-        title = "操作失败", message = message?.let { sourceErrorMessage(it) }.orEmpty(),
-        buttons = listOf(GlasmioAlertButtonSpec("好", onClick = viewModel::dismissMessage)))
+        title = stringResource(R.string.source_action_failed),
+        message = when (message) {
+            SourceErrorCode.UNAVAILABLE, SourceErrorCode.NOT_FOUND -> stringResource(R.string.source_save_failed)
+            null -> ""
+            else -> sourceErrorMessage(message)
+        },
+        buttons = listOf(GlasmioAlertButtonSpec(stringResource(R.string.source_ok), onClick = viewModel::dismissMessage)))
 }
 
 /** Keep menu and sheet transitions out of the underlying browse page's composition. */

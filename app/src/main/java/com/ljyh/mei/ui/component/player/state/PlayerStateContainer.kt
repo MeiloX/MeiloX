@@ -10,7 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -34,7 +33,6 @@ import com.ljyh.mei.utils.lyric.createDefaultLyricData
 import com.ljyh.mei.utils.lyric.lyricStorageKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import timber.log.Timber
 
 @UnstableApi
 class PlayerStateContainer(
@@ -136,17 +134,11 @@ internal fun playerProgressDuration(playerDuration: Long, metadataDuration: Long
     playerDuration.takeIf { it > 0L } ?: metadataDuration?.takeIf { it > 0L } ?: 0L
 
 @Composable
-internal fun rememberPlayerLikeState(result: Resource<Boolean>): State<Boolean> =
-    produceState(initialValue = result is Resource.Success && result.data, key1 = result) {
-        when (result) {
-            is Resource.Success -> value = result.data
-            Resource.Loading -> Unit
-            is Resource.Error -> {
-                Timber.tag("Player State").d(result.message)
-                value = false
-            }
-        }
-    }
+internal fun rememberPlayerLikeState(result: Resource<Boolean>): State<Boolean> {
+    val liked = remember { mutableStateOf(false) }
+    if (result != Resource.Loading) liked.value = result is Resource.Success && result.data
+    return liked
+}
 
 @Composable
 @UnstableApi

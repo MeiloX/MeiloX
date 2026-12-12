@@ -1324,6 +1324,8 @@
     <string name="source_unsupported_error">This source does not support this feature.</string>
     <string name="source_missing_error">This source is disabled or missing.</string>
     <string name="source_no_audio_error">No audio is available.</string>
+    <string name="source_action_failed">Action failed</string>
+    <string name="source_save_failed">Couldn’t save your changes. Try again later.</string>
     <string name="source_ambiguous_error">Choose a matching song.</string>
     <string name="source_invalid_error">Invalid plugin format, permissions, or response.</string>
     <string name="source_generic_error">Check the source settings and network connection, then try again.</string>

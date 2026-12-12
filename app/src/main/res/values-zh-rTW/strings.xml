@@ -1240,6 +1240,8 @@
     <string name="source_unsupported_error">此音源不支援這項功能。</string>
     <string name="source_missing_error">此音源已停用或尚未安裝。</string>
     <string name="source_no_audio_error">沒有可播放的音訊。</string>
+    <string name="source_action_failed">操作失敗</string>
+    <string name="source_save_failed">無法儲存變更，請稍後再試。</string>
     <string name="source_ambiguous_error">請選擇相符的歌曲。</string>
     <string name="source_invalid_error">外掛格式、權限或回傳資料無效。</string>
     <string name="source_generic_error">請檢查音源設定和網路連線後再試一次。</string>

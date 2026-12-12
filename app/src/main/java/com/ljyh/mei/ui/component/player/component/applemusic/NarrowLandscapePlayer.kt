@@ -117,7 +117,7 @@ internal fun NarrowLandscapePlayer(
                 subTitle = track.artists.joinToString { it.name },
                 isLiked = liked,
                 showLikeButton = canLike,
-                onLikeClick = { state.playerViewModel.like(track.id.toString()) },
+                onLikeClick = { state.playerViewModel.like(track) },
                 onMoreClick = overlay::showMoreAction,
                 onTitleClick = {
                     overlay.showAlbumArtist(track.album, track.artists, track.coverUrl,

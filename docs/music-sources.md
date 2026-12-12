@@ -1,7 +1,7 @@
 # 音源使用
 
-QQ 音乐插件在独立仓库 [MeiloX-QQMusic-Source](https://github.com/MeiloX/MeiloX-QQMusic-Source) 维护。单曲搜索、歌曲详情和歌词可匿名访问；
-完整搜索、个人媒体库和播放需要本人 QQ 音乐网页会话。可在音源详情中点击「网页登录」，完成官方登录后点击「完成」，由宿主提取并加密保存会话；也可手动填写网页 Cookie。播放音质按账号授权提供。
+QQ 音乐插件在独立仓库 [MeiloX-QQMusic-Source](https://github.com/MeiloX/MeiloX-QQMusic-Source) 维护。单曲搜索、歌曲详情和歌词可匿名访问。
+在音源详情中选择「扫码登录」，用 QQ、微信或 QQ 音乐扫码并确认，即可使用个人媒体库、收藏歌曲和管理歌单。也支持网页登录和手动填写网页 Cookie。播放音质取决于歌曲和账号授权。
 凭据保存在音源自己的加密存储中，不需要发到聊天或问题报告里。
 
 网易云音乐插件在独立仓库 [MeiloX-Netease-Source](https://github.com/MeiloX/MeiloX-Netease-Source) 维护，首次使用时默认安装，升级时保留已有账号。登录、歌单、FM、云盘、播客、消息和一起听仍使用原来的入口。可以在音源管理中禁用或移除，移除后不会自动重装。

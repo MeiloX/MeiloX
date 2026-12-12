@@ -604,7 +604,7 @@ class QQMusicSourceInstrumentedTest {
                     assertEquals(setOf("web.auth"), previous.permissions.effects)
                     assertEquals(setOf("cookie", "manualCookieTag"), previous.sessionKeys)
                 }
-                "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0" -> assertReviewedApi2Contract(previous)
+                "0.4.0", "0.4.1", "0.5.0", "0.5.1", "0.6.0", "0.6.1" -> assertReviewedApi2Contract(previous)
                 else -> fail("Unreviewed QQ API2 version")
             }
             assertTrue(previous.permissions.storage)
@@ -628,7 +628,7 @@ class QQMusicSourceInstrumentedTest {
     private fun assertReviewedApi2Contract(manifest: PluginManifest) {
         assertEquals(PLUGIN_ID, manifest.id)
         assertEquals(PROVIDER_ID, manifest.providerId)
-        val extended = manifest.version == "0.6.0"
+        val extended = manifest.version in setOf("0.6.0", "0.6.1")
         val personalizedHome = extended || manifest.version in setOf("0.5.0", "0.5.1")
         assertTrue("Unknown QQ package version", personalizedHome || manifest.version in setOf("0.4.0", "0.4.1"))
         assertEquals(2, manifest.apiVersion)

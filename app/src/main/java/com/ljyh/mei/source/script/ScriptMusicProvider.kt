@@ -66,6 +66,7 @@ internal class ScriptMusicProvider(
     override val canSupplyFallback: Boolean = manifest.compatibility != "musicfree"
     override val originalTrackPlaybackOnly: Boolean = manifest.compatibility == "lx"
     override val supportsBatchTrackRequests: Boolean get() = "catalog.tracks" in manifest.capabilities
+    override val supportsQualitySelection: Boolean get() = "playback.qualities" in manifest.capabilities
     override val featureRoutes = manifest.featureRoutes
     override val features = manifest.features
     override val linkHosts = manifest.linkHosts
@@ -305,7 +306,7 @@ internal class ScriptMusicProvider(
 
     override suspend fun availableQualities(ref: TrackRef): List<String> = validated {
         requireRef(ref)
-        if ("playback.qualities" !in manifest.capabilities) return@validated emptyList()
+        if (!supportsQualitySelection) return@validated emptyList()
         val collected = linkedSetOf<String>()
         val cursors = mutableSetOf<String>()
         var cursor: String? = null

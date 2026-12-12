@@ -1061,7 +1061,6 @@ fun SourcePlaylistEditorScreen(providerId: String, playlistId: String? = null, v
     val state by viewModel.state.collectAsState()
     val providers by viewModel.providers.collectAsState()
     val busy by viewModel.busy.collectAsState()
-    val message by viewModel.message.collectAsState()
     var title by rememberSaveable(providerId, playlistId) { mutableStateOf("") }
     var description by rememberSaveable(providerId, playlistId) { mutableStateOf("") }
     var initialized by rememberSaveable(providerId, playlistId) { mutableStateOf(false) }
@@ -1108,8 +1107,7 @@ fun SourcePlaylistEditorScreen(providerId: String, playlistId: String? = null, v
             GlasmioGroupedList { GlasmioListRow(sourceErrorMessage(error), onClick = viewModel::refresh) }
         } }
     }
-    GlasmioAlertDialog(visible = message != null, onDismissRequest = viewModel::dismissMessage, title = "操作失败",
-        message = message?.let { sourceErrorMessage(it) }.orEmpty(), buttons = listOf(GlasmioAlertButtonSpec("好", onClick = viewModel::dismissMessage)))
+    SourceTrackActionMessage(viewModel)
 }
 
 @Composable
@@ -1136,7 +1134,6 @@ private fun SourcePlaylistPicker(
     asSheet: Boolean,
 ) {
     val state by viewModel.state.collectAsState()
-    val message by viewModel.message.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val providers by viewModel.providers.collectAsState()
     val provider = providers.firstOrNull { it.id == track.providerId && it.status == SourceStatus.READY }
@@ -1224,6 +1221,5 @@ private fun SourcePlaylistPicker(
                 expectedAccountRevision = state.accountRevision)
         },
     )
-    GlasmioAlertDialog(visible = message != null, onDismissRequest = viewModel::dismissMessage, title = "操作失败",
-        message = message?.let { sourceErrorMessage(it) }.orEmpty(), buttons = listOf(GlasmioAlertButtonSpec("好", onClick = viewModel::dismissMessage)))
+    SourceTrackActionMessage(viewModel)
 }

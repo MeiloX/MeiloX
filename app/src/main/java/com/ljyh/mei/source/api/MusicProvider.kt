@@ -87,7 +87,10 @@ interface OriginalTrackPlaybackCapability {
     ): AudioResource
 }
 interface LyricsCapability { suspend fun getLyrics(ref: TrackRef): SourceLyrics? }
-interface QualityCapability { suspend fun availableQualities(ref: TrackRef): List<String> }
+interface QualityCapability {
+    val supportsQualitySelection: Boolean get() = true
+    suspend fun availableQualities(ref: TrackRef): List<String>
+}
 /** Opaque host-mediated resources must be registered by their owning provider. */
 interface ResourceValidationCapability { fun acceptsResource(resource: AudioResource): Boolean }
 interface FeatureContribution { val featureRoutes: Set<String> }

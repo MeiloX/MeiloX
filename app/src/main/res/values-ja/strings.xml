@@ -1245,6 +1245,8 @@
     <string name="source_unsupported_error">この音源はこの機能に対応していません。</string>
     <string name="source_missing_error">音源が無効か、インストールされていません。</string>
     <string name="source_no_audio_error">再生できる音声がありません。</string>
+    <string name="source_action_failed">操作に失敗しました</string>
+    <string name="source_save_failed">変更を保存できませんでした。しばらくしてからもう一度お試しください。</string>
     <string name="source_ambiguous_error">一致する曲を選んでください。</string>
     <string name="source_invalid_error">プラグインの形式、権限、または応答が無効です。</string>
     <string name="source_generic_error">音源の設定とネットワーク接続を確認して、もう一度お試しください。</string>

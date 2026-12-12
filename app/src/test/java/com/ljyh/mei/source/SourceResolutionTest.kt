@@ -1785,7 +1785,7 @@ class SourceResolutionTest {
     }
     private val original = track("original")
     private fun track(provider: String, title: String = "Song", duration: Long = 200_000) = Track(TrackRef(provider, "same:id/雪"), title, listOf(SourceArtist("Artist")), SourceAlbum("Album"), duration)
-    private class Provider(override val id: String, val candidate: Track, val failure: SourceErrorCode? = null) : MusicProvider, CatalogCapability, PlaybackCapability {
+    private open class Provider(override val id: String, val candidate: Track, val failure: SourceErrorCode? = null) : MusicProvider, CatalogCapability, PlaybackCapability {
         override val displayName = id
         override val capabilities = setOf(SourceCapability.SEARCH, SourceCapability.TRACK, SourceCapability.PLAYBACK)
         var calls = 0
@@ -1983,6 +1983,44 @@ class SourceResolutionTest {
         assertEquals(listOf("lossless", "exhigh", "standard"), attempted)
         assertEquals("standard", result.resource.quality)
         assertEquals(0, a.calls)
+    }
+    @Test fun matchedSourceTriesLowerQualitiesBeforeChangingProviders() = runTest {
+        val attempts = mutableListOf<String>()
+        var refusal = SourceException(SourceErrorCode.UNAVAILABLE)
+        val matched = object : Provider("a", track("a")), QualityCapability {
+            override var supportsQualitySelection = true
+            override suspend fun availableQualities(ref: TrackRef) = listOf("jymaster", "lossless", "exhigh")
+            override suspend fun resolve(ref: TrackRef, requestedQuality: String): AudioResource {
+                assertEquals(candidate.ref, ref)
+                attempts += requestedQuality
+                if (requestedQuality in setOf("jymaster", "hires")) throw refusal
+                return AudioResource("https://audio.example/$requestedQuality", requestedQuality)
+            }
+        }
+        val origin = Provider("original", original)
+        val playback = resolver(listOf(origin, matched), SourceSettings(true, false, listOf("a")))
+        val first = playback.resolve(original, "jymaster")
+        assertEquals(listOf("jymaster", "hires", "lossless"), attempts)
+        assertEquals("lossless", first.resource.quality)
+        assertEquals(original.ref, first.originTrackRef)
+        assertEquals(matched.candidate.ref, first.resolvedTrackRef)
+        assertEquals("exhigh", playback.resolve(original, "jymaster", setOf(audioResourceIdentity(first))).resource.quality)
+        assertEquals(0, origin.calls)
+
+        attempts.clear()
+        refusal = SourceException(SourceErrorCode.AUTH_EXPIRED)
+        assertEquals(origin.id, playback.resolve(original, "hires").actualAudioProviderId)
+        assertEquals(listOf("hires"), attempts)
+        refusal = SourceRuntimeUnavailableException()
+        val failure = runCatching { playback.resolve(original, "hires", setOf("rejected")) }.exceptionOrNull()
+        assertSame(refusal, failure?.cause)
+        assertEquals(listOf("hires", "hires"), attempts)
+        attempts.clear()
+        refusal = SourceException(SourceErrorCode.UNAVAILABLE)
+        matched.supportsQualitySelection = false
+        playback.invalidate()
+        assertEquals(origin.id, playback.resolve(original, "jymaster").actualAudioProviderId)
+        assertEquals(listOf("jymaster"), attempts)
     }
     @Test fun unavailableRuntimeStopsProviderFallbackAndDoesNotCacheTheFailure() = runTest {
         val origin = Provider("original", original)

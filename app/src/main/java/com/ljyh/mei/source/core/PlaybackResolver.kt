@@ -1,5 +1,7 @@
 package com.ljyh.mei.source.core
 
+import com.ljyh.mei.playback.isSupportedPlaybackQuality
+import com.ljyh.mei.playback.playbackQualityFallbacks
 import com.ljyh.mei.source.api.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -172,6 +174,9 @@ class PlaybackResolver(
                             excluded.isEmpty() || audioResourceIdentity(provider.instanceId, target.ref, it) !in excluded
                         }.copy(cachePolicy = CachePolicy.NO_STORE)
                         !alternate && provider === original && originalResolver != null -> originalResolver()
+                        (alternate || provider !== original) && provider is QualityCapability &&
+                            provider.supportsQualitySelection && provider is PlaybackCapability ->
+                            resolveMatchedTrack(provider, target.ref, quality, excluded, version)
                         else -> (provider as? PlaybackCapability ?: throw SourceException(SourceErrorCode.UNSUPPORTED)).resolve(target.ref, quality)
                     }
                     validateResource(provider, resource)
@@ -213,6 +218,24 @@ class PlaybackResolver(
             }
         }
         throw PlaybackResolutionException(attempts, configurationFailure ?: lastFailure)
+    }
+
+    private suspend fun <T> resolveMatchedTrack(
+        provider: T, ref: TrackRef, quality: String, excluded: Set<String>, version: Long,
+    ): AudioResource where T : MusicProvider, T : PlaybackCapability {
+        val levels = if (isSupportedPlaybackQuality(quality)) playbackQualityFallbacks(quality) else listOf(quality)
+        for (level in levels) {
+            currentCoroutineContext().ensureActive()
+            ensureCurrent(version)
+            val resource = try {
+                provider.resolve(ref, level)
+            } catch (error: SourceException) {
+                if (error is SourceRuntimeUnavailableException || error.code != SourceErrorCode.UNAVAILABLE || error.outcomeUnknown) throw error
+                continue
+            }
+            if (excluded.isEmpty() || audioResourceIdentity(provider.instanceId, ref, resource) !in excluded) return resource
+        }
+        throw SourceException(SourceErrorCode.UNAVAILABLE)
     }
 
     private suspend fun matchAlternate(origin: Track, catalog: CatalogCapability, providerId: String): Track? {
