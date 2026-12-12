@@ -87,6 +87,7 @@ import com.ljyh.mei.ui.component.CopyNamePopover
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.home.HomeCoverImage
 import com.ljyh.mei.ui.component.home.LikedPlaylistArtwork
+import com.ljyh.mei.ui.component.item.framedMediaItems
 import com.ljyh.mei.utils.playlistCoverWithoutOverlays
 import com.ljyh.mei.ui.component.item.GroupedSongRow
 import com.ljyh.mei.ui.navigation.LibraryPage
@@ -290,11 +291,9 @@ fun AccountHomeScreen(viewModel: AccountHomeViewModel = hiltViewModel()) {
                 }
             }
             if (state.hasPlaylists) item {
-                Text(
+                GlasmioSectionTitle(
                     stringResource(R.string.account_playlists, state.playlists.size),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(top = 18.dp, start = 4.dp),
+                    modifier = Modifier.padding(top = 10.dp),
                 )
             }
         }
@@ -325,11 +324,10 @@ fun AccountHomeScreen(viewModel: AccountHomeViewModel = hiltViewModel()) {
             }
         }
         if (state.playlists.isNotEmpty()) {
-            groupedLazyItems(
-                items = state.playlists,
+            framedMediaItems(
+                entries = state.playlists,
                 key = { "account-playlist-${it.id}" },
                 contentType = "account-playlist",
-                firstItemTopPadding = 10.dp,
             ) { playlist, index ->
                 val likedPlaylist = state.likedPlaylist
                 val isNeteaseLikedPlaylist = playlist.matchesNeteaseLikedPlaylist(likedPlaylist?.ref)
@@ -339,7 +337,8 @@ fun AccountHomeScreen(viewModel: AccountHomeViewModel = hiltViewModel()) {
                     showTopSeparator = index > 0,
                     leading = {
                         val artworkSize = 44.dp
-                        val artwork = Modifier.size(artworkSize).clip(ContinuousRoundedRectangle(10.dp))
+                        val artwork = Modifier.offset(x = (-4).dp)
+                            .size(artworkSize).clip(ContinuousRoundedRectangle(10.dp))
                         if (isNeteaseLikedPlaylist) {
                             val image = likedPlaylist?.artworkUrl ?: playlist.coverUrl?.let(::playlistCoverWithoutOverlays)
                             LikedPlaylistArtwork(
