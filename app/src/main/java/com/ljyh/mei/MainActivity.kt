@@ -95,6 +95,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
@@ -1473,34 +1474,7 @@ class MainActivity : ComponentActivity() {
                             // floating mini player and bottom controls. Its own
                             // glass controls sample the static backdrop instead
                             // of this source, avoiding a feedback loop.
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    // Keep sibling player/nav draw invalidations from recording
-                                    // the unchanged page again. Child updates remain live.
-                                    .layout { measurable, constraints ->
-                                        val placeable = measurable.measure(constraints)
-                                        layout(placeable.width, placeable.height) {
-                                            // Stop drawing page text, images and glass once the
-                                            // expanded mesh background can cover them completely.
-                                            if (pageVisible.value) {
-                                                placeable.place(0, 0)
-                                            }
-                                        }
-                                    }
-                                    .graphicsLayer {
-                                        // Reuse native-resolution page pixels while the sheet moves.
-                                        // Child updates still invalidate this live render layer.
-                                        compositingStrategy = if (pageCacheActive.value) {
-                                            CompositingStrategy.Offscreen
-                                        } else {
-                                            CompositingStrategy.Auto
-                                        }
-                                    }
-                                    // Match the opaque root behind transparent page content. Keep
-                                    // this outside the backdrop recording so glass samples are intact.
-                                    .background(MaterialTheme.colorScheme.background),
-                            ) {
+                            PlayerPageHost(pageVisible, pageCacheActive) {
                                 CompositionLocalProvider(
                                     LocalGlassBackdrop provides glassBackdrop,
                                 ) {
@@ -2155,6 +2129,28 @@ internal fun applyPageTopInsets(
 
 private val searchControlSpacing = 8.dp
 
+private val CancelPageGesturesOnDetach = Modifier.pointerInput(Unit) {}
+private val PageBehindPlayer = Modifier.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {}
+}
+
+@Composable
+internal fun PlayerPageHost(
+    visible: State<Boolean>,
+    cacheActive: State<Boolean>,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        Modifier.fillMaxSize()
+            .then(if (visible.value) CancelPageGesturesOnDetach else PageBehindPlayer)
+            .graphicsLayer {
+                compositingStrategy = if (cacheActive.value) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+            }
+            .background(MaterialTheme.colorScheme.background),
+        content = content,
+    )
+}
 
 @Composable
 private fun BoxScope.AnimatedMiniPlayerLayer(

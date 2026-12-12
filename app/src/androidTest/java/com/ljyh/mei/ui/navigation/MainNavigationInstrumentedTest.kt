@@ -54,6 +54,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
@@ -70,6 +71,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ljyh.mei.MainActivity
+import com.ljyh.mei.PlayerPageHost
 import com.ljyh.mei.R
 import com.ljyh.mei.constants.AllowConcurrentPlaybackKey
 import com.ljyh.mei.constants.CloudMusicEnabledKey
@@ -97,6 +99,7 @@ import com.ljyh.mei.ui.screen.about.StartupUpdate
 import com.ljyh.mei.ui.screen.about.StartupUpdateViewModel
 import com.ljyh.mei.utils.dataStore
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
+import io.github.neoruaa.glasmio.scaffold.GlasmioOverscrollHost
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavDisplay
 import io.github.neoruaa.glasmio.scaffold.navigation.GlasmioNavHeaderMotion
 import kotlinx.coroutines.Dispatchers
@@ -324,6 +327,44 @@ class MainNavigationInstrumentedTest {
         }
         compose.waitForIdle()
         assertEquals("RTL content returns with the logical back direction", listOf("root"), stack.toList())
+    }
+
+    @Test
+    fun coveringThePageMidDragReleasesTheListWithoutResettingIt() {
+        val visible = mutableStateOf(true)
+        val transitioning = mutableStateOf(true)
+        val list = LazyListState()
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                PlayerPageHost(visible, transitioning) {
+                    GlasmioOverscrollHost {
+                        LazyColumn(Modifier.fillMaxSize(), state = list) {
+                            items(100) { Box(Modifier.fillMaxWidth().height(56.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        val page = compose.onRoot()
+        page.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -height * .25f))
+        }
+        val position = compose.runOnIdle {
+            assertTrue(list.isScrollInProgress && list.canScrollBackward && list.canScrollForward)
+            visible.value = false
+            transitioning.value = false
+            list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+        }
+        compose.waitForIdle()
+        page.performTouchInput { up() }
+        compose.runOnIdle {
+            assertTrue("The hidden page must release the active drag", !list.isScrollInProgress)
+            visible.value = true
+        }
+        compose.runOnIdle { assertEquals(position, list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset) }
+        page.performTouchInput { swipeUp(durationMillis = 600) }
+        compose.runOnIdle { assertTrue(list.firstVisibleItemIndex > position.first) }
     }
 
     @Test
