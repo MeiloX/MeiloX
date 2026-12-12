@@ -1002,8 +1002,12 @@ internal class ScriptMusicProvider(
                     ensureCurrent()
                     if (catalogOwner !== owner.owner) throw CancellationException("Source account changed")
                 }
-                val read = currentCoroutineContext()[CatalogRead]?.takeIf { it.provider === this }
-                invalidateCatalog(read)
+                val guestRead = error.code == SourceErrorCode.AUTH_REQUIRED &&
+                    localSession?.value?.authenticated == false && catalog.account(owner.owner).second == null
+                if (!guestRead) {
+                    val read = currentCoroutineContext()[CatalogRead]?.takeIf { it.provider === this }
+                    invalidateCatalog(read)
+                }
                 catalog.putAccount(owner.owner, null, ::ensureCurrent)
             }
             throw error

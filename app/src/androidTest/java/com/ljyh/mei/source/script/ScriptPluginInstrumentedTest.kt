@@ -1010,6 +1010,37 @@ class ScriptPluginInstrumentedTest {
     }
 
     @Test
+    fun guestLoginPromptsPreservePublicPlaylistsButExpiredSessionsInvalidateThem() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val runtime = ScriptRuntime(context)
+        assumeTrue(runtime.supported)
+        val manifest = PluginManifest.parse("""{"id":"org.meilox.source.netease","providerId":"netease",
+            "name":"Catalog","author":"Tests","version":"1","apiVersion":2,"permissions":{"storage":true},
+            "sessionKeys":["cookie"],"capabilities":["playlist.get","catalog.track"]}""")
+        val directory = File(context.cacheDir, "guest-catalog-${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            File(directory, "index.js").writeText("""globalThis.sourcePlugin = {
+                'playlist.get': (params, context) => ({
+                    result: {playlistId: params.playlistId, title: context.storage.loaded || 'First'},
+                    storage: {loaded: 'Reloaded'}
+                }),
+                'catalog.track': params => ({error: params.trackId === '1' ? 'AUTH_REQUIRED' : 'AUTH_EXPIRED'})
+            };""")
+            var storage = emptyMap<String, String>()
+            val provider = ScriptMusicProvider(manifest, directory, runtime, true, emptyMap(), { true },
+                { emptyMap() }, { storage }, { storage = it }, { fail("Unexpected source failure") }, 0,
+                useBundledNetEaseSession = true)
+            val playlist = PlaylistRef(provider.id, "42")
+            assertEquals("First", provider.playlist(playlist).title)
+            for ((id, code) in listOf("1" to SourceErrorCode.AUTH_REQUIRED, "2" to SourceErrorCode.AUTH_EXPIRED)) {
+                val failure = runCatching { provider.getTrack(TrackRef(provider.id, id)) }.exceptionOrNull()
+                assertEquals(code, (failure as? SourceException)?.code)
+                assertEquals(if (id == "1") "First" else "Reloaded", provider.playlist(playlist).title)
+            }
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test
     fun catalogFirstPagesReuseCompleteIndexesWithoutWholeCollectionWarmup() = runBlocking {
         assumeTrue(com.ljyh.mei.source.script.ScriptRuntime(InstrumentationRegistry.getInstrumentation().targetContext).supported)
         val context = InstrumentationRegistry.getInstrumentation().targetContext

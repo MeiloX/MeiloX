@@ -3,6 +3,7 @@ package com.ljyh.mei.ui.screen.listentogether
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,10 +19,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +35,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.ljyh.mei.R
 import com.ljyh.mei.playback.ListenTogetherStore
+import com.ljyh.mei.ui.navigation.LocalMeiRoute
+import com.ljyh.mei.ui.navigation.MeiNavigator
+import com.ljyh.mei.ui.screen.Screen
+import kotlinx.coroutines.flow.filterNotNull
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.ui.GlasmioCard
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
@@ -45,6 +51,13 @@ import io.github.neoruaa.glasmio.icons.SfSymbol
 import com.ljyh.mei.ui.local.LocalNavController
 import com.ljyh.mei.ui.local.LocalPlayerAwareWindowInsets
 
+private const val INVITATION = "listen_invitation"
+
+internal fun MeiNavigator.openListenInvitation(providerId: String, invitation: String) {
+    Screen.ListenTogether.navigate(this) { addQuery("providerId", Uri.encode(providerId)) }
+    currentBackStackEntry?.savedStateHandle?.set(INVITATION, invitation)
+}
+
 @Composable
 fun ListenTogetherScreen(store: ListenTogetherStore = hiltViewModel<ListenTogetherStoreHolder>().store, providerId: String? = null) {
     DisposableEffect(store, providerId) { store.open(providerId); onDispose { store.closeScreen() } }
@@ -52,10 +65,16 @@ fun ListenTogetherScreen(store: ListenTogetherStore = hiltViewModel<ListenTogeth
     val navController = LocalNavController.current
     val context = LocalContext.current
     val insets = LocalPlayerAwareWindowInsets.current.asPaddingValues()
-    val initialInvitation = remember(navController) {
-        navController.previousBackStackEntry?.savedStateHandle?.remove<String>("listen_invitation").orEmpty()
+    val entry = LocalMeiRoute.current?.let(navController::backStackEntry) ?: navController.currentBackStackEntry
+    val handle = entry?.savedStateHandle
+    var invitationText by rememberSaveable(providerId) { mutableStateOf("") }
+    LaunchedEffect(handle) {
+        if (handle == null) return@LaunchedEffect
+        handle.getStateFlow<String?>(INVITATION, null).filterNotNull().collect { invitation ->
+            invitationText = invitation
+            handle.set<String?>(INVITATION, null)
+        }
     }
-    var invitationText by remember(initialInvitation) { mutableStateOf(initialInvitation) }
 
     MeiloXPinnedListPage(
         title = stringResource(R.string.listen_together),
