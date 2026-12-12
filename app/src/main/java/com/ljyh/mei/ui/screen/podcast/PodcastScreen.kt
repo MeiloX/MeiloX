@@ -71,9 +71,6 @@ import com.ljyh.mei.data.model.mediaId
 import com.ljyh.mei.data.model.toSourceTrack
 import com.ljyh.mei.source.shared.OnlinePodcast as Podcast
 import com.ljyh.mei.source.shared.VOICE_COLLECTION_KIND
-import com.ljyh.mei.data.model.toMediaItem
-import com.ljyh.mei.data.model.toMediaMetadata
-import com.ljyh.mei.playback.queue.ListQueue
 import com.ljyh.mei.ui.component.globalProfileHeaderAction
 import com.ljyh.mei.ui.component.item.Track
 import io.github.neoruaa.glasmio.ui.GlasmioButton
@@ -355,7 +352,7 @@ private fun PodcastSection(
     onClick: (Podcast) -> Unit,
 ) {
     val colors = LocalGlassColors.current
-    val isLandscape = rememberDeviceInfo().isLandscape
+    val isLandscape = rememberDeviceInfo().usesWideLayout
     val cardSize = homePlaylistCardSize(isLandscape)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
@@ -544,12 +541,9 @@ fun PodcastDetailScreen(
         onRefresh = { selection.finish(); refreshDetail() },
         showSubscriptionAction = showSubscription,
     )
-    fun play(trackId: String? = null, shuffle: Boolean = false) {
-        val playable = detail?.programs.orEmpty().filter { it.mainSongId != null }
-        val items = playable.map { it.toMediaMetadata().toMediaItem().let { song -> song.mediaId to song } }
-        if (items.isEmpty()) return
-        val index = if (shuffle) items.indices.random() else playable.indexOfFirst { it.mainSongId == trackId }.coerceAtLeast(0)
-        playerConnection?.playQueue(ListQueue(queueId, detail?.podcast?.name.orEmpty(), items, index), shuffle = shuffle)
+    fun play(programId: String? = null, shuffle: Boolean? = null) {
+        val queue = viewModel.playbackQueue(id, queueId, displayedPrograms, programId, query.isNotBlank()) ?: return
+        playerConnection?.playQueue(queue, shuffle = shuffle, randomStart = programId == null)
     }
     com.ljyh.mei.ui.screen.playlist.SongListDetailScreen(
         useCoverBackground = true,
@@ -577,11 +571,7 @@ fun PodcastDetailScreen(
         onTrackClick = { track, index ->
             if (displayedPrograms.getOrNull(index)?.mainTrackRef != null) {
                 if (selection.active) selection.toggle(track.mediaId)
-                else {
-                    val items = displayedPrograms.filter { it.mainTrackRef != null }.map { it.toMediaMetadata().toMediaItem().let { song -> song.mediaId to song } }
-                    val start = items.indexOfFirst { it.first == track.mediaId }.coerceAtLeast(0)
-                    playerConnection?.playQueue(ListQueue(queueId, detail?.podcast?.name.orEmpty(), items, start))
-                }
+                else play(displayedPrograms[index].id)
             }
         },
         onTrackMore = { track, anchor ->

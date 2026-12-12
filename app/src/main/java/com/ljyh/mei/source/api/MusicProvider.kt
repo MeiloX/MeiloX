@@ -4,7 +4,7 @@ import java.io.IOException
 
 enum class SourceCapability { SEARCH, TRACK, PLAYBACK, LYRICS, ALBUM, ARTIST, PLAYLIST, ACCOUNT, LIBRARY, RECOMMENDATIONS, PODCAST, SOCIAL, FEED, LIKE, COLLECTIONS, PLAYLIST_EDIT, FEATURES, LINKS }
 enum class SourceStatus { READY, DISABLED, NEEDS_CONFIGURATION, INCOMPATIBLE, FAILED }
-enum class SourceErrorCode { AUTH_REQUIRED, AUTH_EXPIRED, UNAVAILABLE, NOT_FOUND, NETWORK, TIMEOUT, INVALID_RESPONSE, PLUGIN, UNSUPPORTED, MISSING_PROVIDER, AMBIGUOUS_MATCH, CANCELLED, PERMISSION_DENIED, VERIFICATION_REQUIRED }
+enum class SourceErrorCode { AUTH_REQUIRED, AUTH_EXPIRED, UNAVAILABLE, NOT_FOUND, NETWORK, TIMEOUT, INVALID_RESPONSE, PLUGIN, UNSUPPORTED, MISSING_PROVIDER, AMBIGUOUS_MATCH, CANCELLED, PERMISSION_DENIED, VERIFICATION_REQUIRED, PLAYBACK_RESTRICTED }
 
 /** Messages contain host-owned descriptions, never remote response bodies or credentials. */
 open class SourceException(val code: SourceErrorCode, message: String = code.name,
@@ -87,7 +87,10 @@ interface OriginalTrackPlaybackCapability {
     ): AudioResource
 }
 interface LyricsCapability { suspend fun getLyrics(ref: TrackRef): SourceLyrics? }
-interface QualityCapability { suspend fun availableQualities(ref: TrackRef): List<String> }
+interface QualityCapability {
+    val supportsQualitySelection: Boolean get() = true
+    suspend fun availableQualities(ref: TrackRef): List<String>
+}
 /** Opaque host-mediated resources must be registered by their owning provider. */
 interface ResourceValidationCapability { fun acceptsResource(resource: AudioResource): Boolean }
 interface FeatureContribution { val featureRoutes: Set<String> }
@@ -114,4 +117,5 @@ data class SourceTrackIndex(val playlistId: String, val ids: List<TrackRef>)
 /** Complete source identities are independent of metadata pagination. */
 interface CatalogIndexCapability {
     suspend fun completeTrackIds(playlistId: String, collection: LibraryCollection? = null): SourceTrackIndex?
+    suspend fun albumTrackIds(ref: AlbumRef): List<TrackRef>? = null
 }

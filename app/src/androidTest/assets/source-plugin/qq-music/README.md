@@ -1,7 +1,7 @@
 # QQ compatibility fixture
 
-Pinned from https://github.com/MeiloX/MeiloX-QQMusic-Source, version 0.4.0.
-Package SHA-256: `23ec4be9d64b94ddfab62abac4b3908ada1d42d4ccb7cf2d5d61f6809848c6c8`.
+Pinned from https://github.com/MeiloX/MeiloX-QQMusic-Source, version 0.6.1.
+Package SHA-256: `717db267dc282ba2d49f3adb68d7d370be57b47f4c59d992db76f2a47d816e51`.
 
 This is an Android-test-only package snapshot. The standalone repository owns the
 implementation, build, protocol tests and license notices. Captures contain public

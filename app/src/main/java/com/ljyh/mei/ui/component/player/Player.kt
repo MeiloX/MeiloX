@@ -40,6 +40,7 @@ import androidx.media3.common.util.UnstableApi
 import com.ljyh.mei.ui.component.CopyNamePopoverHost
 import com.ljyh.mei.ui.component.player.component.applemusic.AppleMusicLandscapePlayer
 import com.ljyh.mei.ui.component.player.component.applemusic.AppleMusicPlayer
+import com.ljyh.mei.ui.component.player.component.applemusic.AppleMusicPlayerPage
 import com.ljyh.mei.ui.component.player.overlay.CommonOverlayHandler
 import com.ljyh.mei.ui.component.player.overlay.PlayerOverlayHandler
 import com.ljyh.mei.ui.component.player.overlay.rememberOverlayHandler
@@ -157,7 +158,7 @@ fun BottomSheetPlayer(
         }
     }
     if (playerConnection == null) {
-        val height = if (device.isLandscape && LocalMiniPlayerAccessoryLayout.current == null) {
+        val height = if (device.usesWideLayout && LocalMiniPlayerAccessoryLayout.current == null) {
             LandscapeMiniPlayerHeight
         } else MiniPlayerHeight
         Box(modifier) {
@@ -192,6 +193,13 @@ fun BottomSheetPlayer(
         playerConnection = playerConnection,
         progressUpdatesEnabled = progressUpdatesEnabled,
     )
+    val lyricsRequest = LocalPlayerLyricsRequest.current
+    LaunchedEffect(lyricsRequest?.value) {
+        if (lyricsRequest?.value == true) {
+            stateContainer.phonePage = AppleMusicPlayerPage.Lyrics
+            lyricsRequest.value = false
+        }
+    }
     val favoriteHaptics = LocalHapticFeedback.current
     LaunchedEffect(playerViewModel, favoriteHaptics) {
         playerViewModel.likeFailures.collect {
@@ -308,7 +316,7 @@ fun BottomSheetPlayer(
         LocalBlurBackdrop provides playerBackdrop,
     ) {
         CopyNamePopoverHost(Modifier.fillMaxSize()) {
-            if (device.isLandscape) {
+            if (device.usesWideLayout) {
                 AppleMusicLandscapePlayer(
                     state = state,
                     modifier = modifier,

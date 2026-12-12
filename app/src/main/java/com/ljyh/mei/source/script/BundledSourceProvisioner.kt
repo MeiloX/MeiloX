@@ -3,6 +3,7 @@ package com.ljyh.mei.source.script
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import com.google.gson.JsonParser
 import com.ljyh.mei.constants.*
 import com.ljyh.mei.data.network.NeteaseSessionType
 import com.ljyh.mei.data.network.neteaseSessionType
@@ -21,10 +22,17 @@ import kotlinx.coroutines.flow.first
 /** Only these bundled, pinned bytes may receive the former built-in source's credentials. */
 internal object BundledSourceProvisioner {
     const val NETEASE_ID = "org.meilox.source.netease"
-    const val NETEASE_SHA256 = "e7547c202ba7c130112d822ccd98c130dbd5315befe1c3b22cf400cfdf2c4fb4"
+    const val NETEASE_MARKET_PACKAGE_PATH = "bundled/0.1.26/netease.meisource"
+    const val NETEASE_SHA256 = "4d81a4b3a992ece52c33c3781c5f08d0248ef8a5868086f0b91238c627fd2d9c"
     private const val MARKER = ".netease-default-v1"
     private const val JOURNAL = ".netease-bundle-transaction"
+    private const val BACKUP = ".netease-bundle-backup"
+    private const val STABLE_0_1_23_PROVENANCE =
+        "89da08e05161c0f6a9218dee7a8f68e130f689e1027823cad532137a40937c48:67e37c6b55a1c85faef1c6e9573613b470ea81f694499565b56a7ded58fd3deb"
+    private const val MARKET_0_1_24_FINGERPRINT = "b3aaf8465abc9c689cf9eb30be6687c5b124d2cd7a0fdf11948282bc4baea480"
+    private const val MARKET_ORIGIN = ".market-origin.json"
     private val packageFiles = setOf("manifest.json", "index.js", "LICENSE", "NOTICE")
+    private val installationFiles = setOf("state.json", "state.tmp", MARKET_ORIGIN, ".market-origin.tmp")
     private val legacyPins = mapOf(
         "caf879955220234f871db42d12d54d27f5262e0d5eb977b859ba59fb05c7dd6b" to
             "9f3b56dd3c20cffc6884db4d668a3fe678f7a80ec48b9127e4bfe2f06015129d",
@@ -47,21 +55,24 @@ internal object BundledSourceProvisioner {
         recover(root)
         val marker = File(root, MARKER)
         val destination = File(root, NETEASE_ID)
-        val backup = File(root, ".netease-bundle-backup")
-        if (backup.exists() && !destination.exists() && marker.takeIf(File::isFile)?.readText() != "removed") {
+        val backup = File(root, BACKUP)
+        val previousProvenance = marker.takeIf(File::isFile)?.readText()
+        if (!destination.exists() && previousProvenance != null && canUpgradeBundledInstallation(backup, previousProvenance)) {
             check(backup.renameTo(destination))
         }
         if (marker.exists()) {
-            val provenance = marker.readText()
+            val provenance = checkNotNull(previousProvenance)
             if (!destination.isDirectory || provenance.substringBefore(':') == NETEASE_SHA256 ||
-                !ownsBundledInstallation(destination, provenance)) return
+                !canUpgradeBundledInstallation(destination, provenance)) return
             val bytes = context.assets.open("music-sources/netease.meisource").use { it.readBytes() }
             check(matches(bytes)) { "Bundled source integrity check failed" }
             val temporary = unpack(root, bytes)
             try {
                 // Configuration/storage stay encrypted outside the installation. Preserve enabled state.
                 File(destination, "state.json").takeIf(File::isFile)?.copyTo(File(temporary, "state.json"))
-                File(destination, "artwork").takeIf(File::isDirectory)?.copyRecursively(File(temporary, "artwork"))
+                File(destination, "artwork").takeIf(File::isDirectory)?.let {
+                    check(it.copyRecursively(File(temporary, "artwork")))
+                }
                 val nextProvenance = "$NETEASE_SHA256:${contentFingerprint(temporary)}"
                 journal(root, provenance, nextProvenance)
                 backup.deleteRecursively()
@@ -119,15 +130,17 @@ internal object BundledSourceProvisioner {
         val marker = File(root, MARKER).takeIf(File::isFile)?.readText() ?: "absent"
         if (marker !in setOf(records[0], records[1])) { transaction.delete(); return }
         val destination = File(root, NETEASE_ID)
-        val backup = File(root, ".netease-bundle-backup")
+        val backup = File(root, BACKUP)
         if (ownsBundledInstallation(destination, records[1])) {
             mark(root, records[1])
             backup.deleteRecursively()
             transaction.delete()
-        } else if (!destination.exists() && backup.isDirectory) {
-            check(backup.renameTo(destination))
+        } else if (canUpgradeBundledInstallation(destination, records[0]) ||
+            !destination.exists() && canUpgradeBundledInstallation(backup, records[0])) {
+            if (!destination.exists()) check(backup.renameTo(destination))
+            if (marker == records[1]) mark(root, records[0])
             transaction.delete()
-        } else if (!destination.exists() || ownsBundledInstallation(destination, records[0])) {
+        } else if (!destination.exists() && !backup.exists()) {
             transaction.delete()
         }
     }
@@ -158,6 +171,32 @@ internal object BundledSourceProvisioner {
         } else legacyPins[provenance] ?: return false
         return runCatching { contentFingerprint(directory) == recorded }.getOrDefault(false)
     }
+
+    private fun canUpgradeBundledInstallation(directory: File, provenance: String): Boolean {
+        if (ownsBundledInstallation(directory, provenance)) return true
+        if (provenance != STABLE_0_1_23_PROVENANCE) return false
+        // Stable's market installer replaced the payload but left the bundled marker on 0.1.23.
+        return runCatching {
+            val receipt = File(directory, MARKET_ORIGIN)
+            check(receipt.isFile && receipt.length() <= 1024)
+            val origin = JsonParser.parseString(receipt.readText()).asJsonObject
+            val repository = origin.get("repository")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+            val fingerprint = origin.get("fingerprint")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+            val expected = marketReplacementFingerprint(provenance, repository, fingerprint) ?: return false
+            val contents = directory.listFiles() ?: return false
+            contents.all { file ->
+                if (file.name == "artwork") file.isDirectory
+                else file.isFile && (file.name in packageFiles || file.name in installationFiles)
+            } && contentFingerprint(directory) == expected
+        }.getOrDefault(false)
+    }
+
+    internal fun marketReplacementFingerprint(provenance: String, repository: String?, fingerprint: String?): String? =
+        MARKET_0_1_24_FINGERPRINT.takeIf {
+            provenance == STABLE_0_1_23_PROVENANCE && fingerprint == it &&
+                (repository.equals("https://github.com/MeiloX/MeiloX-Netease-Source", ignoreCase = true) ||
+                    repository.equals("https://github.com/NEORUAA/MeiloX-Netease-Source", ignoreCase = true))
+        }
 
     internal fun usesBundledNetEaseSession(directory: File): Boolean {
         val provenance = runCatching { File(directory.parentFile, MARKER).readText() }.getOrNull() ?: return false

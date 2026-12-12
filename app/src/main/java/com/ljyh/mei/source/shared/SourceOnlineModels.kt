@@ -94,11 +94,12 @@ data class OnlinePodcastProgram(
     val providerId: String = ProviderIds.NETEASE,
 ) {
     val mainTrackRef: TrackRef? get() = mainSongId?.let { TrackRef(providerId, it) }
-    fun toMediaMetadata(): MediaMetadata = Track(
+    fun toTrack(): Track = Track(
         // Unavailable episodes retain their real episode ID for display and never enter a playback queue.
         mainTrackRef ?: TrackRef(providerId, id), name,
         listOf(SourceArtist(host?.nickname ?: radioName)), SourceAlbum(radioName), durationMs, coverUrl.orEmpty(),
-    ).toMediaMetadata().copy(isPodcast = true)
+    )
+    fun toMediaMetadata(): MediaMetadata = toTrack().toMediaMetadata().copy(isPodcast = true)
 }
 data class OnlinePodcastHome(val categories: List<OnlinePodcastCategory>, val featured: List<OnlinePodcast>, val personalized: List<OnlinePodcast>)
 data class OnlinePodcastPage(

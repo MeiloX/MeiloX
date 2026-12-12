@@ -34,7 +34,6 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
-        android:launchMode="singleTop"
         android:label="@string/app_name"
         android:process="com.netease.cloudmusic"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -66,6 +65,7 @@
         </provider>
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTask"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|uiMode"
             android:exported="true"
             android:label="@string/app_name"
@@ -78,6 +78,44 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.APP_MUSIC" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="music.163.com" />
+                <data android:host="y.music.163.com" />
+                <data android:pathAdvancedPattern="/song/{0,1}" />
+                <data android:pathAdvancedPattern="/playlist/{0,1}" />
+                <data android:pathAdvancedPattern="/album/{0,1}" />
+                <data android:pathAdvancedPattern="/artist/{0,1}" />
+                <data android:pathAdvancedPattern="/m/song/{0,1}" />
+                <data android:pathAdvancedPattern="/m/playlist/{0,1}" />
+                <data android:pathAdvancedPattern="/m/album/{0,1}" />
+                <data android:pathAdvancedPattern="/m/artist/{0,1}" />
+                <uri-relative-filter-group tools:targetApi="35">
+                    <data android:pathAdvancedPattern="/{0,1}" android:fragmentAdvancedPattern="/{0,1}song[?].+" />
+                </uri-relative-filter-group>
+                <uri-relative-filter-group tools:targetApi="35">
+                    <data android:pathAdvancedPattern="/{0,1}" android:fragmentAdvancedPattern="/{0,1}playlist[?].+" />
+                </uri-relative-filter-group>
+                <uri-relative-filter-group tools:targetApi="35">
+                    <data android:pathAdvancedPattern="/{0,1}" android:fragmentAdvancedPattern="/{0,1}album[?].+" />
+                </uri-relative-filter-group>
+                <uri-relative-filter-group tools:targetApi="35">
+                    <data android:pathAdvancedPattern="/{0,1}" android:fragmentAdvancedPattern="/{0,1}artist[?].+" />
+                </uri-relative-filter-group>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:host="st.music.163.com" />
+                <data android:pathPrefix="/listen-together/" />
             </intent-filter>
         </activity>
 

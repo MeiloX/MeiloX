@@ -27,7 +27,7 @@ In the source build, press and hold the shared Back button to see the current
 tab's previous pages and jump directly to one of them. Search uses its own
 history. A tap still follows the page's normal Back action.
 
-Portrait detail pages keep the bottom tab bar. The temporary playlist locate
+Single-column detail pages keep the bottom tab bar. The temporary playlist locate
 button floats above the MiniPlayer without displacing the navigation. Search
 screens and pages with a comment or conversation composer use their own bottom
 controls. Page content reserves space for the controls it presents.
@@ -40,6 +40,10 @@ horizontal bottom bar. The shared and standalone page toolbars use the same
 with larger cutout and caption insets taking precedence. Toolbar menus open
 8 dp inward from the corresponding edge of the laid-out button. Taller
 landscape windows use `GlasmioTabBar` in the measured shared top-bar slot.
+Windows with a short side of at least 600 dp and a short-to-long side ratio
+of at least 4:5 use the same top tabs and two-pane player in either orientation.
+Resizing the window preserves the selected lyrics or queue page. This lets an
+unfolded device switch layouts even when Android keeps reporting portrait.
 `GlasmioAdaptiveNavigationScaffold` owns the top-tabs/sidebar transition and
 preserves the chosen sidebar state through rotation. The sidebar provides the
 app's main destinations, search, and library routes; the local landscape tab-bar
@@ -81,7 +85,7 @@ MusicApplication binary. The geometry and motion below come from UIKit 27's phon
 floating accessory path. MeloX's Swift `tabViewBottomAccessory` caller supplies the
 content reference; its values are not presented as recovered Apple Music constants.
 
-In portrait, the regular accessory is 44 dp high and sits 8 dp above the navigation. The
+In the single-column layout, the regular accessory is 44 dp high and sits 8 dp above the navigation. The
 44 dp inline accessory shares the center line of the compact navigation and
 auxiliary materials, with 14 dp gaps to their visible edges. MeiloX retains its
 existing artwork, text, buttons and content layout; the migration changes the

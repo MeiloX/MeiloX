@@ -1,6 +1,5 @@
 package com.ljyh.mei.ui.component.player.component.applemusic
 
-import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -52,7 +51,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.State
@@ -65,7 +63,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.Image
 import com.ljyh.mei.ui.component.player.LocalPlayerArtwork
-import com.ljyh.mei.ui.component.player.LocalPlayerLyricsRequest
 import com.ljyh.mei.ui.component.player.PlayerArtworkTransition
 import com.ljyh.mei.ui.component.sheet.playerArtwork
 import com.ljyh.mei.ui.component.sheet.PlayerArtworkGeometry
@@ -86,7 +83,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -141,23 +137,13 @@ internal fun AppleMusicPlayer(
     miniPlayerVerticalOffset: () -> Dp,
 ) {
     val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
 
     // --- Apple Music 特定状态 ---
-    val lyricsRequest = LocalPlayerLyricsRequest.current
-    var page by rememberSaveable {
-        mutableStateOf(if (lyricsRequest?.value == true) AppleMusicPlayerPage.Lyrics else AppleMusicPlayerPage.Artwork)
-    }
-    LaunchedEffect(lyricsRequest?.value) {
-        if (lyricsRequest?.value == true) {
-            page = AppleMusicPlayerPage.Lyrics
-            lyricsRequest.value = false
-        }
-    }
+    var page by stateContainer::phonePage
     val showLyrics = page == AppleMusicPlayerPage.Lyrics
     val showQueue = page == AppleMusicPlayerPage.Queue
     val showDetail = page != AppleMusicPlayerPage.Artwork
-    var lastDetailPage by rememberSaveable { mutableStateOf(AppleMusicPlayerPage.Lyrics) }
+    val queueEndpointSelected by stateContainer.queueSelected
     var playerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var playerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var albumTextCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -173,10 +159,6 @@ internal fun AppleMusicPlayer(
     var headerTextSize by remember { mutableStateOf(IntSize.Zero) }
     var queueHeaderTextHeightPx by remember { mutableIntStateOf(0) }
     var headerActionsSize by remember { mutableStateOf(IntSize.Zero) }
-
-    LaunchedEffect(page) {
-        if (showDetail) lastDetailPage = page
-    }
 
     DisposableEffect(overlayHandler) {
         val openPlaylist: () -> Unit = { page = AppleMusicPlayerPage.Queue }
@@ -212,7 +194,7 @@ internal fun AppleMusicPlayer(
 
 
     // --- Animation & Geometry Calculation ---
-    val lyricAnimFraction = remember { Animatable(0f) }
+    val lyricAnimFraction = remember { Animatable(if (showDetail) 1f else 0f) }
     LaunchedEffect(showDetail, sheetExpanded) {
         // Keep the measured sheet endpoint stable while its shared artwork owns motion.
         if (sheetExpanded) {
@@ -223,8 +205,7 @@ internal fun AppleMusicPlayer(
         }
     }
 
-    val queueEndpointSelected = if (showDetail) showQueue else lastDetailPage == AppleMusicPlayerPage.Queue
-    val queueHeaderFraction = remember { Animatable(0f) }
+    val queueHeaderFraction = remember { Animatable(if (queueEndpointSelected) 1f else 0f) }
     LaunchedEffect(queueEndpointSelected) {
         val target = if (queueEndpointSelected) 1f else 0f
         if (lyricAnimFraction.value == 0f) queueHeaderFraction.snapTo(target)
@@ -265,8 +246,7 @@ internal fun AppleMusicPlayer(
         val maxHeightPx = constraints.maxHeight.toFloat()
 
         // --- 响应式布局判断 ---
-        val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val isCompactHeight = maxHeightPx < with(density) { 600.dp.toPx() }
+        val isCompactControls = maxHeight < 600.dp
 
         // --- 1. 定义关键尺寸参数 ---
 
@@ -274,17 +254,16 @@ internal fun AppleMusicPlayer(
         val statusBarTop = with(density) { WindowInsets.statusBars.getTop(this).toFloat() }
         val topSafeArea = (statusBarTop - (playerBoundsInRoot?.top ?: 0f)).coerceAtLeast(0f)
 
-        val bottomControlsHeightDp = if (isCompactHeight || isLandscape) 220.dp else 300.dp
+        val bottomControlsHeightDp = if (isCompactControls) 220.dp else 300.dp
         val bottomControlsHeight = with(density) { bottomControlsHeightDp.toPx() }
         var controlsBaselineHeightPx by remember(screenWidth, maxHeightPx) { mutableIntStateOf(0) }
         var albumRowSize by remember { mutableStateOf(IntSize.Zero) }
-        val isCompactControls = isCompactHeight || isLandscape
         val defaultControlGap = with(density) { AppleMusicDimensions.controlsGap.toPx() }
         val minimumControlGap = with(density) { AppleMusicDimensions.minimumControlsGap.toPx() }
         val baselineControlsHeight = controlsBaselineHeightPx.takeIf { it > 0 }?.toFloat() ?: bottomControlsHeight
         val albumInformationHeight = albumRowSize.height.takeIf { it > 0 }?.toFloat()
             ?: with(density) { 42.sp.toPx() }
-        val showAlbumInfo = !isCompactHeight && !isLandscape
+        val showAlbumInfo = !isCompactControls
         val minTopMargin = with(density) { 16.dp.toPx() }
         val fmTopInset = 12.dp
         val artworkTopLimit = topSafeArea + with(density) {
@@ -488,7 +467,7 @@ internal fun AppleMusicPlayer(
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         AppleMusicDetailPages(
-                            queueSelected = if (showDetail) showQueue else lastDetailPage == AppleMusicPlayerPage.Queue,
+                            queueSelected = queueEndpointSelected,
                             active = showDetail && sheetContentVisible,
                             animate = showDetail && headerInteractive,
                             preloadQueue = sheetExpanded,

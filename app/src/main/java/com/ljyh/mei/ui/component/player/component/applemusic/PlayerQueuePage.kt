@@ -1306,24 +1306,26 @@ fun PlayerQueuePage(
         }
     }
     val landscapeHeading: @Composable (Modifier) -> Unit = { headingModifier ->
+        val headingWidth = with(density) { viewportSize.width.toDp() } - horizontalPadding - contentEndPadding
+        val buttonWidth = ((headingWidth - 144.dp) / 2).coerceIn(48.dp, 76.dp)
         Row(
             headingModifier.fillMaxWidth().padding(top = 18.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (buttonWidth == 48.dp) 8.dp else 12.dp),
         ) {
             continueHeading(Modifier.weight(1f).playerAdditiveBlend())
             QueueAutoplayButton(
                 showIntro = showModesIntro,
                 onDismissIntro = dismissModesIntro,
                 label = stringResource(R.string.queue_autoplay),
-                selected = autoplayEnabled, modifier = Modifier.width(76.dp),
+                selected = autoplayEnabled, modifier = Modifier.width(buttonWidth),
                 enabled = !fmEnabled || autoplayEnabled,
                 indication = indication,
                 onClick = { playerConnection.setQueueAutoplayEnabled(!autoplayEnabled) },
             )
             QueueModeButton(
                 systemName = "circlebadge.2", label = stringResource(R.string.automix),
-                selected = autoMixEnabled, modifier = Modifier.width(76.dp),
+                selected = autoMixEnabled, modifier = Modifier.width(buttonWidth),
                 indication = indication,
                 onClick = { setAutoMixEnabled(!autoMixEnabled) },
             )

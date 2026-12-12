@@ -84,7 +84,7 @@ internal fun DetailTrackRow(
     menuAnchorState: TrackMenuAnchorState? = null,
 ) {
     val colors = LocalGlassColors.current
-    val compactRows = rememberDeviceInfo().isLandscape
+    val compactRows = rememberDeviceInfo().usesWideLayout
     val artworkSize = songListCoverSize(compactRows)
     val highlightTitle = showArtwork && isCurrentTrack && track.supportsNeteaseSongActions
     val artist = if (showArtwork) track.artists.joinToString(" / ") { it.name } else ""
@@ -283,7 +283,7 @@ internal fun DetailTrackDivider(
     reserveSpace: Boolean = true,
 ) {
     val dividerColor = songListDividerColor()
-    val compactRows = rememberDeviceInfo().isLandscape
+    val compactRows = rememberDeviceInfo().usesWideLayout
     val leadingInset = if (fullWidth) 0.dp else {
         (if (showArtwork) artworkSize ?: songListCoverSize(compactRows) else maxOf(albumTrackNumberWidth(), DetailTrackIndicatorWidth)) +
             12.dp +

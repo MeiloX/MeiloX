@@ -215,7 +215,7 @@ private fun MiniPlayerContent(
     gestureModifier: Modifier,
 ) {
     val accessoryLayout = LocalMiniPlayerAccessoryLayout.current
-    if (accessoryLayout == null && com.ljyh.mei.ui.component.utils.rememberDeviceInfo().isLandscape) {
+    if (accessoryLayout == null && com.ljyh.mei.ui.component.utils.rememberDeviceInfo().usesWideLayout) {
         LandscapeMiniPlayer(
             modifier, backdrop, restoring, artwork, firstArtworkReady, actions, gestureModifier,
         )

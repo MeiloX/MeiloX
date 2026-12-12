@@ -197,13 +197,12 @@ class GlassBottomBarInteractionTest {
                 .setInsets(navigation, bottom)
                 .setInsets(ime, keyboard)
                 .build()
-            val output = com.ljyh.mei.applyPageTopInsets(input, landscape = true)
+            val output = com.ljyh.mei.applyPageTopInsets(input, hasTopTabs = true)
             assertEquals(reserved, output.getInsets(status))
             assertEquals(input.isVisible(status), output.isVisible(status))
             assertEquals(bottom, output.getInsets(navigation))
             assertEquals(keyboard, output.getInsets(ime))
-            assertSame(input, com.ljyh.mei.applyPageTopInsets(input, landscape = false))
-            assertSame(input, com.ljyh.mei.applyPageTopInsets(input, landscape = true, horizontalBottomBar = true))
+            assertSame(input, com.ljyh.mei.applyPageTopInsets(input, hasTopTabs = false))
         }
     }
 
@@ -222,14 +221,14 @@ class GlassBottomBarInteractionTest {
                 .setInsets(status, androidx.core.graphics.Insets.of(0, statusHeight, 0, 0))
                 .setInsets(caption, captionInsets)
                 .build()
-            for ((landscape, horizontalBottomBar) in listOf(false to false, true to false, true to true)) {
-                val output = com.ljyh.mei.applyPageTopInsets(floating, landscape, horizontalBottomBar)
+            for (hasTopTabs in listOf(false, true)) {
+                val output = com.ljyh.mei.applyPageTopInsets(floating, hasTopTabs)
                 assertEquals(captionInsets, output.getInsets(status))
                 assertEquals(captionInsets, output.getInsets(caption))
                 assertEquals(captionInsets, output.getInsets(status or caption))
             }
         }
-        assertSame(fullscreen, com.ljyh.mei.applyPageTopInsets(fullscreen, landscape = false))
+        assertSame(fullscreen, com.ljyh.mei.applyPageTopInsets(fullscreen, hasTopTabs = false))
     }
 
     @Test
@@ -299,13 +298,13 @@ class GlassBottomBarInteractionTest {
 
     @Test
     fun topTabsHidePageHeadingsAndShortLandscapeSharesBottomBarMargins() {
-        val heightDp = mutableStateOf(600)
+        val window = mutableStateOf(1000 to 600)
         var shortLandscapeMargin = 16.dp
         val heading = hasText("Page heading") and hasAnyAncestor(hasScrollToNodeAction())
         compose.setContent {
             val configuration = Configuration(LocalConfiguration.current).apply {
-                screenWidthDp = if (heightDp.value <= 600) 1000 else 600
-                screenHeightDp = heightDp.value
+                screenWidthDp = window.value.first
+                screenHeightDp = window.value.second
             }
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
@@ -314,11 +313,12 @@ class GlassBottomBarInteractionTest {
                 LocalGlassColors provides defaultGlassColors(false),
             ) {
                 val horizontalBar = horizontalBottomBarDimensions()
+                val topTabs = com.ljyh.mei.ui.component.utils.rememberDeviceInfo().usesWideLayout && horizontalBar == null
                 SideEffect { shortLandscapeMargin = horizontalBar?.sideMargin ?: 16.dp }
                 GlasmioAdaptiveNavigationScaffold(
                     state = rememberGlasmioAdaptiveNavigationState(),
                     sidebar = {},
-                    layout = if (heightDp.value == 600) GlasmioNavigationLayout.TopTabs else GlasmioNavigationLayout.BottomBar,
+                    layout = if (topTabs) GlasmioNavigationLayout.TopTabs else GlasmioNavigationLayout.BottomBar,
                 ) {
                     MeiloXPinnedListPage("Page heading", onNavigateBack = {}, navigateBackContentDescription = "Page back") {
                         item { androidx.compose.material3.Text("Page content") }
@@ -331,13 +331,17 @@ class GlassBottomBarInteractionTest {
         compose.onNode(heading).assertDoesNotExist()
         compose.onNodeWithText("Page content").assertIsDisplayed()
         assertEquals(16f * density, back.fetchSemanticsNode().boundsInRoot.left, density)
-        compose.runOnIdle { heightDp.value = 400 }
+        compose.runOnIdle { window.value = 1000 to 400 }
         compose.onNode(heading).assertIsDisplayed()
         val margin = compose.runOnIdle { shortLandscapeMargin }
         assertEquals(margin.value * density, back.fetchSemanticsNode().boundsInRoot.left, density)
-        compose.runOnIdle { heightDp.value = 1000 }
+        compose.runOnIdle { window.value = 600 to 1000 }
         compose.onNode(heading).assertIsDisplayed()
         assertEquals(16f * density, back.fetchSemanticsNode().boundsInRoot.left, density)
+        compose.runOnIdle { window.value = 711 to 770 }
+        compose.onNode(heading).assertDoesNotExist()
+        compose.runOnIdle { window.value = 377 to 896 }
+        compose.onNode(heading).assertIsDisplayed()
     }
 
     @Test
@@ -2563,6 +2567,45 @@ class GlassBottomBarInteractionTest {
         }
         compose.waitForIdle()
         compose.runOnIdle { assertTrue("Dragging the glass still expands the player", activeSheet.isExpanded) }
+    }
+
+    @Test
+    fun tabletPlayerHandleKeepsTheDragUntilRelease() {
+        lateinit var sheet: GlasmioBottomSheetState
+        compose.setContent {
+            sheet = rememberGlasmioBottomSheetState(
+                dismissedBound = 0.dp,
+                collapsedBound = 80.dp,
+                expandedBound = 400.dp,
+                initialAnchor = expandedAnchor,
+            )
+            CompositionLocalProvider(
+                com.ljyh.mei.ui.local.LocalPlayerConnection provides null,
+                LocalGlassColors provides defaultGlassColors(true),
+                LocalGlassAppearance provides GlassAppearance(reduceTransparency = true),
+                LocalPlayerSheet provides rememberPlayerSheetLayers(sheet),
+            ) {
+                BottomSheet(
+                    state = sheet,
+                    modifier = Modifier.size(320.dp, 400.dp).testTag("tabletPlayer"),
+                    topDragHeight = 96.dp,
+                    transitionBackdrop = emptyBackdrop(),
+                    collapsedContent = {},
+                ) {}
+            }
+        }
+        val root = compose.onNodeWithTag("tabletPlayer")
+        root.performTouchInput {
+            down(Offset(center.x, height * 0.1f))
+            moveTo(center)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(sheet.isDragging) }
+        root.performTouchInput {
+            moveTo(Offset(center.x, height * 0.8f))
+            up()
+        }
+        compose.runOnIdle { assertTrue(sheet.isCollapsed) }
     }
 
     @Test

@@ -84,13 +84,12 @@ class PlayerSheetMotionTest {
         assertFalse(playerCoverSwipeStartsInside(true, androidx.compose.ui.geometry.Offset(100f, 350f), artwork, clip, 1f))
     }
 
-    @Test fun landscapeContentKeepsItsFullSizeAndFollowsTheShellTopLeftThroughoutMotion() {
-        val host = Rect(20f, 30f, 820f, 430f)
+    @Test fun wideContentKeepsItsFullSizeAndFollowsTheShellTopLeftThroughoutMotion() {
         val source = Rect(40f, 350f, 800f, 414f)
-        for (closing in listOf(false, true)) {
+        for (host in listOf(Rect(20f, 30f, 820f, 430f), Rect(0f, 0f, 2312f, 2504f))) {
             for (step in 0..100) {
                 val container = playerContainerRect(source, host, step / 100f)
-                val content = playerFullContentRect(container, host)
+                val content = playerFullContentRect(container, host, fixedSize = true)
                 assertEquals(host.width, content.width, 0.001f)
                 assertEquals(host.height, content.height, 0.001f)
                 assertEquals(container.topLeft, content.topLeft)
@@ -102,7 +101,7 @@ class PlayerSheetMotionTest {
     @Test fun portraitContentRetainsItsExistingUniformScaling() {
         for (step in 0..100) {
             val container = playerContainerRect(mini, page, step / 100f)
-            val content = playerFullContentRect(container, page)
+            val content = playerFullContentRect(container, page, fixedSize = false)
             assertEquals(container.topLeft, content.topLeft)
             assertEquals(container.width, content.width, 0.001f)
             assertEquals(page.height * container.width / page.width, content.height, 0.001f)

@@ -37,7 +37,7 @@ import kotlin.math.sign
 /** All home providers share the original eager recommendation row and its edge-aware snapping. */
 @Composable
 internal fun HomeRecommendationRow(keys: List<String>, content: @Composable (Int) -> Unit) {
-    val landscape = rememberDeviceInfo().isLandscape
+    val landscape = rememberDeviceInfo().usesWideLayout
     val width = if (landscape) RecommendCardWidth else PortraitRecommendCardWidth
     val height = if (landscape) RecommendCardHeight else PortraitRecommendCardHeight
     val spacing = homeCardSpacing(landscape)

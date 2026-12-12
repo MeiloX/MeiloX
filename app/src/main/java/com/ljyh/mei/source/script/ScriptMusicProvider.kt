@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,6 +67,7 @@ internal class ScriptMusicProvider(
     override val canSupplyFallback: Boolean = manifest.compatibility != "musicfree"
     override val originalTrackPlaybackOnly: Boolean = manifest.compatibility == "lx"
     override val supportsBatchTrackRequests: Boolean get() = "catalog.tracks" in manifest.capabilities
+    override val supportsQualitySelection: Boolean get() = "playback.qualities" in manifest.capabilities
     override val featureRoutes = manifest.featureRoutes
     override val features = manifest.features
     override val linkHosts = manifest.linkHosts
@@ -305,7 +307,7 @@ internal class ScriptMusicProvider(
 
     override suspend fun availableQualities(ref: TrackRef): List<String> = validated {
         requireRef(ref)
-        if ("playback.qualities" !in manifest.capabilities) return@validated emptyList()
+        if (!supportsQualitySelection) return@validated emptyList()
         val collected = linkedSetOf<String>()
         val cursors = mutableSetOf<String>()
         var cursor: String? = null
@@ -397,6 +399,12 @@ internal class ScriptMusicProvider(
         requireRef(ref)
         catalogRead { read ->
             (catalog.albumSnapshot(read.owner, ref.albumId) { ensureCatalog(read) } ?: loadAlbum(ref, read)).album
+        }
+    }
+    override suspend fun albumTrackIds(ref: AlbumRef): List<TrackRef>? = validated {
+        requireRef(ref)
+        catalogRead { read ->
+            catalog.albumSnapshot(read.owner, ref.albumId) { ensureCatalog(read) }?.ids
         }
     }
     override suspend fun albumTracks(ref: AlbumRef, page: PageRequest): SourcePage<Track> = validated {
@@ -998,13 +1006,16 @@ internal class ScriptMusicProvider(
             ensureCurrent()
             network.reportMissingDomain(error)
             if (error.code == SourceErrorCode.AUTH_REQUIRED || error.code == SourceErrorCode.AUTH_EXPIRED) {
-                catalog.ensureOwner(owner.owner) {
+                val read = currentCoroutineContext()[CatalogRead]?.takeIf { it.provider === this }
+                val generation = catalog.clearAccountAfterFailure(
+                    owner.owner, expired = error.code == SourceErrorCode.AUTH_EXPIRED,
+                    locallyAuthenticated = localSession?.value?.authenticated,
+                ) {
                     ensureCurrent()
                     if (catalogOwner !== owner.owner) throw CancellationException("Source account changed")
+                    read?.let(::ensureCatalog)
                 }
-                val read = currentCoroutineContext()[CatalogRead]?.takeIf { it.provider === this }
-                invalidateCatalog(read)
-                catalog.putAccount(owner.owner, null, ::ensureCurrent)
+                if (generation != null && read?.owner === owner.owner) read.generation = generation
             }
             throw error
         } catch (_: Exception) {
@@ -1163,6 +1174,14 @@ internal class ScriptMusicProvider(
                 if (segment == 8 || control.getAsJsonObject("parameters")?.size()?.let { it > 0 } == true) invalid()
                 val state = value.get("continuation") ?: invalid()
                 if (state.toString().toByteArray(Charsets.UTF_8).size > 65_536) invalid()
+                if (mutation != null && value.has("retryAfterMs")) {
+                    val waitMs = value.get("retryAfterMs").takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                        ?.asString?.toLongOrNull()?.takeIf { it in 0L..1_000L } ?: invalid()
+                    delay(waitMs)
+                    authorization?.check?.invoke()
+                    ensureCurrent()
+                    catalog.ensureOwner(callOwner)
+                }
                 val token = ByteArray(64).also(java.security.SecureRandom()::nextBytes)
                 parameters = params.deepCopy().apply { add("\$continuation", JsonObject().apply {
                     add("state", state.deepCopy())

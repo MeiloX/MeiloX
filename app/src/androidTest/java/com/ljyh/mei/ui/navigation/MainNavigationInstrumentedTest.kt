@@ -1,5 +1,8 @@
 package com.ljyh.mei.ui.navigation
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -131,6 +134,47 @@ class MainNavigationInstrumentedTest {
     private val profileAction: SemanticsMatcher
         get() = hasContentDescription(sourceProfile.state.value.let { it.account?.displayName ?: it.providerName.ifBlank { text(R.string.settings_account) } }) and
             hasClickAction()
+
+    @Test
+    fun installedLinkFiltersOnlyClaimSupportedMusicPages() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun handles(url: String) = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(context.packageName)
+            .resolveActivity(context.packageManager)?.className == MainActivity::class.java.name
+        for (kind in listOf("song", "playlist", "album", "artist")) {
+            assertTrue(handles("https://music.163.com/$kind?id=1"))
+            assertTrue(handles("http://y.music.163.com/m/$kind/?id=2"))
+            if (Build.VERSION.SDK_INT >= 35) assertTrue(handles("https://music.163.com/#/$kind?id=3"))
+        }
+        assertTrue(handles("https://st.music.163.com/listen-together/share?roomId=one&inviterId=2"))
+        for (url in listOf("https://music.163.com/", "https://music.163.com/user/home?id=1",
+            "https://music.163.com/st/platform/bind", "https://y.music.163.com/m/mv?id=1",
+            "https://music.163.com/#/user/binding", "https://music.163.com/user/#/song?id=1",
+            "https://st.music.163.com/g/device", "https://st.music.163.com/listen-together-news")) {
+            assertTrue(url, !handles(url))
+        }
+    }
+
+    @Test
+    fun anotherInvitationUpdatesTheVisibleRoomLinkWithoutStackingPages() {
+        fun invitation(room: String) = "https://st.music.163.com/listen-together/share?roomId=$room&inviterId=42"
+        fun awaitInvitation(url: String) {
+            val field = hasSetTextAction() and hasText(url)
+            compose.waitUntil(15_000) { exists(field, unmerged = true) }
+            compose.onNode(field, useUnmergedTree = true).assertIsDisplayed()
+        }
+        for (room in listOf("first", "second")) {
+            val url = invitation(room)
+            compose.activityRule.scenario.onActivity { activity ->
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(activity.packageName))
+            }
+            awaitInvitation(url)
+        }
+        compose.activityRule.scenario.recreate()
+        awaitInvitation(invitation("second"))
+        compose.onNodeWithContentDescription(text(R.string.navigation_back)).performClick()
+        compose.waitUntil(10_000) { !exists(page(Screen.ListenTogether.route), unmerged = true) }
+    }
 
     @Test
     fun listTitleHandoffUsesBothThresholdsAndCompactOnlyStartsVisible() {

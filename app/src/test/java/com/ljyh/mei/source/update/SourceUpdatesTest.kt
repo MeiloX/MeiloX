@@ -3,6 +3,7 @@ package com.ljyh.mei.source.update
 import com.ljyh.mei.source.api.SourceErrorCode
 import com.ljyh.mei.source.api.SourceException
 import com.ljyh.mei.source.api.SourceStatus
+import com.ljyh.mei.source.script.BundledSourceProvisioner
 import com.ljyh.mei.source.script.InstalledPlugin
 import com.ljyh.mei.source.script.PluginConfigField
 import com.ljyh.mei.source.script.PluginManifest
@@ -200,9 +201,12 @@ class SourceUpdatesTest {
         )
         for (current in transferred) {
             val old = current.copy(repository = current.repository.replace("/MeiloX/", "/NEORUAA/").lowercase())
-            assertEquals(current, SourceMarketIndex.parse(json(old)).single())
+            val effective = if (current.providerId == "netease") {
+                current.copy(packagePath = BundledSourceProvisioner.NETEASE_MARKET_PACKAGE_PATH)
+            } else current
+            assertEquals(effective, SourceMarketIndex.parse(json(old)).single())
             val installed = entry.copy(packageId = current.packageId, providerId = current.providerId,
-                repository = current.repository, packagePath = current.packagePath)
+                repository = current.repository, packagePath = effective.packagePath)
             assertEquals(current.repository, installed.canonicalOrigin(old.repository))
             for (different in listOf(old.copy(packageId = "other.plugin"), old.copy(providerId = "other.provider"),
                 old.copy(packagePath = "other.meisource"), old.copy(repository = old.repository + "-fork"))) {
@@ -213,6 +217,55 @@ class SourceUpdatesTest {
                 assertEquals(different.repository, destination.canonicalOrigin(different.repository))
             }
         }
+    }
+
+    @Test
+    fun officialNeteaseMarketListingUsesOnlyTheArchivePairedWithTheHost() = runTest {
+        val legacy = SourceMarketListing(BundledSourceProvisioner.NETEASE_ID, "netease", "NetEase",
+            "https://github.com/MeiloX/MeiloX-Netease-Source", "netease.meisource", 2)
+        val paired = SourceMarketIndex.parse(json(legacy)).single()
+        val pairedPath = BundledSourceProvisioner.NETEASE_MARKET_PACKAGE_PATH
+        val pin = BundledSourceProvisioner.NETEASE_SHA256
+        assertEquals(legacy.copy(packagePath = pairedPath), paired)
+        for (unrelated in listOf(legacy.copy(apiVersion = 1), legacy.copy(packageId = "other.plugin"),
+            legacy.copy(providerId = "other.provider"), legacy.copy(packagePath = "another.meisource"),
+            legacy.copy(repository = "https://github.com/Other/Fixture"),
+            paired.copy(repository = "https://github.com/Other/Fixture"))) {
+            assertEquals(unrelated, SourceMarketIndex.parse(json(unrelated)).single())
+            assertNull(unrelated.pinnedPackageDigest)
+        }
+
+        val expectedBytes = File("src/main/assets/music-sources/netease.meisource").readBytes()
+        val sha = "a".repeat(40)
+        var archiveBytes = expectedBytes
+        val calls = mutableListOf<okhttp3.HttpUrl>()
+        val policy = ScriptNetworkPolicy(marketHosts)
+        val client = policy.marketClient().newBuilder().addInterceptor { chain ->
+            val request = chain.request()
+            calls += request.url
+            val body = if (request.url.host == "api.github.com") {
+                """[{"sha":"$sha"}]""".toResponseBody()
+            } else archiveBytes.toResponseBody()
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("Fixture").body(body).build()
+        }.build()
+        val market = SourceMarketTransport(policy, client)
+        val resolved = market.resolve(paired)
+        assertEquals(pairedPath, calls.first().queryParameter("path"))
+        assertEquals("https://raw.githubusercontent.com/MeiloX/MeiloX-Netease-Source/$sha/$pairedPath", calls.last().toString())
+        assertEquals("bundled/${resolved.version}/netease.meisource", resolved.packagePath)
+        assertEquals(pin, resolved.sha256)
+        SourceMarketIndex.validate(resolved)
+
+        val cached = resolveMarketListings(listOf(paired), listOf(resolved)) { throw SourceException(SourceErrorCode.NETWORK) }
+        assertEquals(listOf(resolved), cached.entries)
+        assertThrows(IllegalArgumentException::class.java) {
+            SourceMarketIndex.validate(resolved.copy(sha256 = "b".repeat(64)))
+        }
+
+        archiveBytes = expectedBytes + byteArrayOf(0)
+        val mismatch = runCatching { market.resolve(paired) }.exceptionOrNull() as SourceException
+        assertEquals(SourceErrorCode.INVALID_RESPONSE, mismatch.code)
     }
 
     @Test

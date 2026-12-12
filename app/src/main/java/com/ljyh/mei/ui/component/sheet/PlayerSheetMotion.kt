@@ -135,9 +135,8 @@ internal fun playerContainerRect(source: Rect, target: Rect, progress: Float): R
     )
 }
 
-/** Landscape pages retain their layout size while the shell reveals or crops them. */
-internal fun playerFullContentRect(container: Rect, host: Rect): Rect {
-    val scale = if (host.width > host.height) 1f else container.width / host.width.coerceAtLeast(1f)
+internal fun playerFullContentRect(container: Rect, host: Rect, fixedSize: Boolean): Rect {
+    val scale = if (fixedSize) 1f else container.width / host.width.coerceAtLeast(1f)
     return Rect(container.topLeft, Size(host.width * scale, host.height * scale))
 }
 

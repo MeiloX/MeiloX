@@ -285,7 +285,7 @@ class ScriptRuntime @Inject constructor(@ApplicationContext private val context:
                                     state = envelope.get("state")
                                 } else {
                                     if (envelope?.has("error") == true) {
-                                        val code = runCatching { SourceErrorCode.valueOf(envelope.get("error").asString) }.getOrDefault(SourceErrorCode.PLUGIN)
+                                        val code = scriptErrorCode(operation, envelope)
                                         pluginError = true
                                         if (!traceLibrary && phoneBindingAction == null && code == SourceErrorCode.INVALID_RESPONSE) {
                                             val action = params.get("action")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
@@ -861,6 +861,13 @@ internal fun scriptResultLimit(manifest: PluginManifest, operation: String, para
             it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean
         } == true)
     return if (bulk) ScriptRuntime.MAX_CATALOG_RESULT_BYTES else ScriptRuntime.MAX_RESULT_BYTES
+}
+
+internal fun scriptErrorCode(operation: String, envelope: JsonObject): SourceErrorCode {
+    val code = runCatching { SourceErrorCode.valueOf(envelope.get("error").asString) }.getOrDefault(SourceErrorCode.PLUGIN)
+    return if (operation == "playback.resolve" && code == SourceErrorCode.UNAVAILABLE &&
+        envelope.get("reason") == JsonPrimitive("PLAYBACK_RESTRICTED")
+    ) SourceErrorCode.PLAYBACK_RESTRICTED else code
 }
 
 internal fun parseScriptResult(raw: String, maximumBytes: Int = ScriptRuntime.MAX_RESULT_BYTES): JsonElement {

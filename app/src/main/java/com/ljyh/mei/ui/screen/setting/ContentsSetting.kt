@@ -1,12 +1,9 @@
 package com.ljyh.mei.ui.screen.setting
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -130,12 +127,10 @@ fun ContentsSetting() {
                         val title = stringResource(item.labelRes)
                         val visible = tabVisibility.getValue(item)
                         val enabled = item.requiredFeature?.let(enabledByFeature::getValue) ?: true
-                        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-                            SettingsOptionIcon(item.symbol.systemName)
-                        }
+                        SettingsOptionIcon(item.symbol.systemName)
                         GlasmioListRowText(
                             text = title,
-                            modifier = Modifier.weight(1f).padding(start = 16.dp, end = 12.dp),
+                            modifier = Modifier.weight(1f).padding(start = SettingsOptionIconGap, end = 12.dp),
                         )
                         MeiloXSwitch(
                             checked = enabled && visible.value,

@@ -63,6 +63,7 @@ class SourceMarketTransport internal constructor(
         val archive = File.createTempFile("source-market-resolve-", ".meisource")
         try {
             val digest = downloadBytes(url, archive)
+            listing.pinnedPackageDigest?.let { if (digest != it) invalidResponse() }
             val manifest = ZipFile(archive).use { zip ->
                 val item = zip.getEntry("manifest.json") ?: invalidResponse()
                 zip.getInputStream(item).source().buffer().use { source ->

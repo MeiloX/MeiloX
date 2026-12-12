@@ -115,7 +115,7 @@ import com.ljyh.mei.ui.screen.main.library.LibraryCollectionState
 import com.ljyh.mei.ui.screen.main.library.LibraryPlaylistFilter
 import com.ljyh.mei.ui.screen.cloud.CloudMusicViewModel
 import com.ljyh.mei.ui.screen.cloud.CloudMusicUiState
-import com.ljyh.mei.ui.screen.cloud.cloudPlaybackQueue
+import com.ljyh.mei.ui.screen.cloud.matchesCloudQuery
 import com.ljyh.mei.ui.screen.cloud.CloudMusicPaginationFooter
 import com.ljyh.mei.ui.screen.history.HistoryViewModel
 import com.ljyh.mei.ui.screen.history.HistoryUiState
@@ -247,7 +247,7 @@ fun LibraryMobileLayout(
     val navController = LocalNavController.current
     val playerConnection = LocalPlayerConnection.current
     val focusManager = LocalFocusManager.current
-    val isLandscape = rememberDeviceInfo().isLandscape
+    val isLandscape = rememberDeviceInfo().usesWideLayout
     val landscapeSongs = isLandscape && selectedPage == LibraryPage.Songs
     val catalogRows = selectedPage == LibraryPage.Songs || selectedPage == LibraryPage.Playlists
     val playerViewModel: PlayerViewModel = hiltViewModel()
@@ -302,6 +302,7 @@ fun LibraryMobileLayout(
                 startIndex = startTrackId?.let(ids::indexOf)?.coerceAtLeast(0) ?: 0,
                 playlistSource = if (isSearching) null else PlaylistQueueSource(playlistId),
             ),
+            randomStart = startTrackId == null,
         )
     }
     val visibleCreatedPlaylists = remember(createdPlaylists, query) {
@@ -598,7 +599,7 @@ fun LibraryMobileLayout(
 
                         LibraryPage.Cloud -> {
                             cloudState?.let { state ->
-                                libraryCloudItems(state, playerConnection, query, ownerKey = cloudViewModel) { cloudViewModel?.loadMore() }
+                                libraryCloudItems(state, playerConnection, query, cloudViewModel)
                             }
                         }
 
@@ -723,13 +724,13 @@ private fun LibrarySongRow(
     showDivider: Boolean = true,
 ) {
     LandscapeMediaRow(
-        modifier = Modifier.padding(horizontal = if (rememberDeviceInfo().isLandscape) 0.dp else 4.dp),
+        modifier = Modifier.padding(horizontal = if (rememberDeviceInfo().usesWideLayout) 0.dp else 4.dp),
         image = song.coverUrl,
         title = song.title,
         trackRef = song.trackRef,
         hasAlternateVersion = song.hasAlternateVersion,
         artist = song.artists.joinToString(" / ") { it.name },
-        detail = if (rememberDeviceInfo().isLandscape) formatDuration(song.duration) else "",
+        detail = if (rememberDeviceInfo().usesWideLayout) formatDuration(song.duration) else "",
         onClick = onClick,
         album = song.album.title,
         favorite = true,
@@ -834,14 +835,9 @@ internal fun LazyListScope.libraryCloudItems(
     state: CloudMusicUiState,
     playerConnection: PlayerConnection?,
     query: String,
-    ownerKey: Any? = null,
-    onLoadMore: () -> Unit,
+    viewModel: CloudMusicViewModel?,
 ) {
-    val songs = state.page?.songs.orEmpty().filterIfSearching(query) { song ->
-        song.name.containsQuery(query) ||
-            song.artist.containsQuery(query) ||
-            song.album.containsQuery(query)
-    }
+    val songs = state.page?.songs.orEmpty().filterIfSearching(query) { it.matchesCloudQuery(query) }
     val hasMore = state.page?.hasMore == true
     when {
         state.isLoading && state.page == null -> item(key = "library-cloud-loading") {
@@ -878,14 +874,14 @@ internal fun LazyListScope.libraryCloudItems(
                     )
                 },
                 onClick = if (song.trackId == null) null else ({
-                    cloudPlaybackQueue("library-cloud", "Cloud", songs, song.id)?.let { playerConnection?.playQueue(it) }
+                    viewModel?.playbackQueue("Cloud", song.id, query)?.let { playerConnection?.playQueue(it) }
                 }),
             )
         }
     }
     if (hasMore || state.isLoadingMore || state.loadMoreError != null) {
         item(key = "library-cloud-pagination") {
-            CloudMusicPaginationFooter(state, onLoadMore, ownerKey = ownerKey)
+            CloudMusicPaginationFooter(state, { viewModel?.loadMore() }, ownerKey = viewModel)
         }
     }
 }

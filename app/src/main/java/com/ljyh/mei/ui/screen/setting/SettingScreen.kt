@@ -161,12 +161,15 @@ internal fun SettingsGroupedList(
     GlasmioGroupedList(modifier = modifier, content = content)
 }
 
+internal val SettingsOptionIconSize = 24.dp
+internal val SettingsOptionIconGap = 16.dp
+
 @Composable
 internal fun SettingsOptionIcon(systemName: String) {
     SfIcon(
         systemName,
         contentDescription = null,
-        size = 24.dp,
+        size = SettingsOptionIconSize,
         tint = LocalGlassColors.current.accent,
     )
 }

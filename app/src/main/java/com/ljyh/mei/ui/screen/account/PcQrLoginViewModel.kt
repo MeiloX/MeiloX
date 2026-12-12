@@ -32,6 +32,7 @@ enum class PcQrLoginPhase {
 enum class PcQrLoginErrorKind {
     InvalidQr,
     Expired,
+    VerificationRequired,
     Request,
     CancelFailed,
     Camera,
@@ -315,16 +316,15 @@ class PcQrLoginViewModel @Inject constructor(
 
     private fun handleAuthorizationFailure(session: PcQrLoginSession, error: Exception) {
         Log.e(PC_QR_LOG_TAG, "Authorize action failed", error)
-        if (error is SourceException && error.code == SourceErrorCode.AUTH_EXPIRED) {
+        val failure = error.asPcQrLoginError()
+        if (failure.kind == PcQrLoginErrorKind.Expired || failure.kind == PcQrLoginErrorKind.VerificationRequired) {
             ignore(listOf(session.rawValue))
-            _state.value = PcQrLoginUiState(
-                error = PcQrLoginError(PcQrLoginErrorKind.Expired, error.message),
-            )
+            _state.value = PcQrLoginUiState(error = failure)
         } else {
             _state.value = PcQrLoginUiState(
                 phase = PcQrLoginPhase.AwaitingConfirmation,
                 session = session,
-                error = error.asPcQrLoginError(),
+                error = failure,
             )
         }
     }
@@ -348,12 +348,11 @@ class PcQrLoginViewModel @Inject constructor(
 
 private const val PC_QR_LOG_TAG = "PcQrLogin"
 
-private fun Exception.asPcQrLoginError(): PcQrLoginError =
-    if (this is SourceException && code == SourceErrorCode.AUTH_EXPIRED) {
-        PcQrLoginError(PcQrLoginErrorKind.Expired, message)
-    } else {
-        PcQrLoginError(PcQrLoginErrorKind.Request, message)
-    }
+internal fun Exception.asPcQrLoginError(): PcQrLoginError = when ((this as? SourceException)?.code) {
+    SourceErrorCode.AUTH_EXPIRED -> PcQrLoginError(PcQrLoginErrorKind.Expired, message)
+    SourceErrorCode.VERIFICATION_REQUIRED -> PcQrLoginError(PcQrLoginErrorKind.VerificationRequired)
+    else -> PcQrLoginError(PcQrLoginErrorKind.Request, message)
+}
 
 private fun PcQrLoginPayload.toSession(platform: String = ""): PcQrLoginSession =
     PcQrLoginSession(key, clientTraceId, platform, rawValue)

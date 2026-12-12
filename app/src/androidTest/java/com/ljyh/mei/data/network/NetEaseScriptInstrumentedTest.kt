@@ -166,6 +166,8 @@ class NetEaseScriptInstrumentedTest {
             return invocation.result
         }
         withTimeout(90_000) {
+            val shared = invoke("links.resolve", """{"url":"https://y.music.163.com/m/song?id=3334010915&uct2=abc%2F%3D%3D"}""", emptyList())
+            assertEquals(json("""{"providerId":"netease","type":"track","contentId":"3334010915"}"""), shared.asJsonObject["contentRef"])
             val song = """{"id":42,"name":"Fixture song","ar":[{"id":8,"name":"Fixture artist"}],"al":{"id":9,"name":"Fixture album"},"dt":180000}"""
             val track = parser.track(invoke("catalog.track", """{"trackId":"42"}""", listOf("""{"code":200,"songs":[$song]}""")).asJsonObject)
             assertEquals(TrackRef("netease", "42"), track.ref)

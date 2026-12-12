@@ -99,7 +99,9 @@ Hero sections may also contain up to 30 source-owned cards with typed content, d
 
 Audio resources report the **actual** quality and may include per-resource headers, expiry, size, content identity, MIME type and `cachePolicy: 'ALLOW' | 'NO_STORE'`. The host converts the URL/headers to an opaque audio handle before player/cache/download persistence. `asset://tone.wav` resolves only inside the owning package. `NO_STORE` resources cannot be downloaded or cached.
 
-`playback.qualities` may return a string array or `{items, nextCursor?}` of catalog candidates. It need not resolve every candidate URL: the host verifies full resources for the current account when a quality menu is opened. The currently playing quality comes from its resolved resource independently. `playback.resolve` may return `{nextCursor}` while continuing a bounded quality ladder. The host accepts at most three quality segments, rejects repeated/oversized cursors, and limits the combined quality list to 32 entries. These cursors are separate from host-effect continuations.
+`playback.qualities` may return a string array or `{items, nextCursor?}` of catalog candidates. The host verifies full resources for the current account when a quality menu is opened. The currently playing quality comes from its resolved resource independently. `playback.resolve` may return `{nextCursor}` while continuing a bounded quality ladder. The host accepts at most three quality segments, rejects repeated/oversized cursors, and limits the combined quality list to 32 entries. These cursors are separate from host-effect continuations.
+
+For `playback.resolve`, return `UNAVAILABLE` when a lower quality might work. Use `AUTH_REQUIRED` for a guest who needs to sign in, `AUTH_EXPIRED` for an expired session, or `VERIFICATION_REQUIRED` for an account challenge. If the service explicitly denies full playback for the signed-in account even at the lowest tier, return `{"error":"UNAVAILABLE","reason":"PLAYBACK_RESTRICTED"}`. Older hosts can still read the error. After configured alternatives fail, an account error from the original recording pauses the queue on that track.
 
 ### API 2 catalog example
 
@@ -242,7 +244,7 @@ A chain permits eight host effects. The effect specification and opaque continua
 
 | Effect | Behavior |
 | --- | --- |
-| `source.continue` | Internal continuation, automatically succeeds with `null`; no privileged handler or permission grant |
+| `source.continue` | Internal continuation that returns `null` without a permission grant |
 | `files.pick` | User-selected immutable file snapshot becomes an opaque handle with name, extension, size, MD5 and optional audio title/artist/album |
 | `files.upload` | Streams a selected handle through the owner's restricted client |
 | `sdk.call` | Calls a fixed, separately declared native primitive |
@@ -253,6 +255,8 @@ A chain permits eight host effects. The effect specification and opaque continua
 Privileged effects require membership in `permissions.effects`. `source.continue` cannot be declared there. File handles are single-use, expire after ten minutes, and are bound to provider/version/account/screen/feature/action. They do not expose raw content URIs. The current file limit is 1 GiB and at most eight outstanding handles.
 
 `sms.compose` receives `{destination, body}` and presents the shared outgoing-SMS instructions, copy actions, SMS draft, refresh and explicit continue button. It does not send SMS. Continue returns `{status:'sent'}`; refresh returns `{status:'retry'}` so the plugin can renew its own challenge. A cancelled sheet returns `CANCELLED`. Login success must explicitly return `{authenticated:true,...profile}`. `login.requestMobileSmsCode` returns `{status:'sent'}` for an incoming code or the same authenticated result if an outgoing-SMS challenge completed the login. The host dismisses the original login form only for that authenticated result.
+
+During a catalog mutation, a `source.continue` result can include `retryAfterMs` alongside `hostEffect` and `continuation`. Use an integer from 0 to 1000 to wait for a cloud read after a write. Keep the effect parameters empty. Older hosts resume immediately. A confirmation retry must only read the previously selected account and resource.
 
 `discovery.dailySongs` returns `{tracks, title?, creatorName?, description?, updatedAtMs?, recommendations?:[{trackId,reason}]}` using standard typed tracks. Empty days are valid. The original daily recommendation song-list UI uses those identities for queues and source actions. `VERIFICATION_REQUIRED` preserves a device-removal SMS challenge without treating the response as an expired account.
 

@@ -78,7 +78,7 @@ internal fun LandscapeMediaRow(
     onMore: ((Rect) -> Unit)? = null,
     navigationArrow: Boolean = false,
     footer: (@Composable () -> Unit)? = null,
-    landscape: Boolean = rememberDeviceInfo().isLandscape,
+    landscape: Boolean = rememberDeviceInfo().usesWideLayout,
     isCurrentTrack: Boolean = false,
     showPressIndication: Boolean = false,
     fullWidthTrackPress: Boolean = false,

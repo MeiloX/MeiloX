@@ -128,6 +128,7 @@ import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -237,6 +238,10 @@ import com.ljyh.mei.playback.queue.ListQueue
 import com.ljyh.mei.data.model.metadata
 import com.ljyh.mei.recognition.RecognitionSource
 import com.ljyh.mei.recognition.SongRecognitionSession
+import com.ljyh.mei.source.api.SourceLinkTarget
+import com.ljyh.mei.source.api.TrackRef
+import com.ljyh.mei.source.core.ExternalMusicLinks
+import com.ljyh.mei.source.core.OwnedSourceLink
 import com.ljyh.mei.ui.component.ClipboardLinkPrompt
 import com.ljyh.mei.ui.component.CopyNamePopoverHost
 import com.ljyh.mei.ui.component.item.LocalTrackAlternateVersionPicker
@@ -312,6 +317,7 @@ import com.ljyh.mei.ui.screen.source.LibrarySharePresenter
 import com.ljyh.mei.ui.screen.source.LocalLibrarySharePresenter
 import com.ljyh.mei.ui.screen.source.SupportsDetachedLibraryShareBackdrop
 import com.ljyh.mei.ui.screen.source.navigateSourceContent
+import com.ljyh.mei.ui.screen.listentogether.openListenInvitation
 import com.ljyh.mei.ui.navigation.MeiNavEntryViewModelStoreOwner
 import com.ljyh.mei.ui.navigation.MeiNavigator
 import com.ljyh.mei.ui.navigation.MeiRoute
@@ -339,9 +345,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -350,6 +358,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_OPEN_SONG_RECOGNITION = "com.ljyh.mei.action.OPEN_SONG_RECOGNITION"
         const val EXTRA_RECOGNITION_PROVIDER = "recognition_provider"
+        private const val PENDING_MUSIC_URL = "pending_music_url"
     }
 
     @Inject
@@ -375,11 +384,12 @@ class MainActivity : ComponentActivity() {
     private val startupUpdates by viewModels<StartupUpdateViewModel>()
     private var userData by mutableStateOf(UserData.VISITOR)
     private var pictureInPictureMode by mutableStateOf(false)
-    private var hasHorizontalBottomBar = false
+    private var hasTopTabs = false
     private var floatingLyricsRequest: Boolean? = null
     private var musicService: MusicService? = null
     private var openSongRecognition by mutableStateOf(false)
     private var recognitionProviderId: String? = null
+    private val externalLinks = ExternalMusicLinks()
     private var widgetDestination by mutableStateOf<Pair<String, String?>?>(null)
 
 
@@ -391,13 +401,14 @@ class MainActivity : ComponentActivity() {
         readFloatingLyricsIntent(intent)
         if (savedInstanceState == null) readRecognitionIntent(intent)
         readWidgetDestination(intent)
+        if (savedInstanceState != null) {
+            externalLinks.receive(Intent.ACTION_VIEW, savedInstanceState.getString(PENDING_MUSIC_URL))
+        } else {
+            externalLinks.receive(intent.action, intent.dataString, intent.flags)
+        }
         enableEdgeToEdge()
         val contentRoot = findViewById<android.view.View>(android.R.id.content)
-        fun pageInsets(insets: WindowInsetsCompat) = applyPageTopInsets(
-            insets,
-            landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
-            horizontalBottomBar = hasHorizontalBottomBar,
-        )
+        fun pageInsets(insets: WindowInsetsCompat) = applyPageTopInsets(insets, hasTopTabs)
         // Keep final dispatch and animation frames aligned with the current navigation layout.
         ViewCompat.setOnApplyWindowInsetsListener(contentRoot) { _, insets -> pageInsets(insets) }
         ViewCompat.setWindowInsetsAnimationCallback(contentRoot,
@@ -530,7 +541,8 @@ class MainActivity : ComponentActivity() {
             var playerVisibilitySynchronized by remember { mutableStateOf(false) }
             val playerLyricsRequest = remember { mutableStateOf(false) }
             val playerSavedState = rememberSaveableStateHolder()
-            var clipboardLink by remember { mutableStateOf<com.ljyh.mei.source.core.OwnedSourceLink?>(null) }
+            val receivedView by externalLinks.receivedView.collectAsState()
+            var clipboardLink by remember { mutableStateOf<OwnedSourceLink?>(null) }
             var clipboardInspected by rememberSaveable { mutableStateOf(false) }
             val startupUpdate by startupUpdates.pending.collectAsStateWithLifecycle()
 
@@ -742,16 +754,16 @@ class MainActivity : ComponentActivity() {
                             .background(if (pictureInPictureMode) Color.Black else MaterialTheme.colorScheme.background)
                             .nestedScroll(navigationScroll.nestedScrollConnection)
                     ) {
-                    val isLandscape = rememberDeviceInfo().isLandscape
+                    val usesWideLayout = rememberDeviceInfo().usesWideLayout
                     val horizontalBar = horizontalBottomBarDimensions()
                     val horizontalBarActive = horizontalBar != null
+                    val topBarMode = usesWideLayout && !horizontalBarActive
                     SideEffect {
-                        if (hasHorizontalBottomBar != horizontalBarActive) {
-                            hasHorizontalBottomBar = horizontalBarActive
+                        if (hasTopTabs != topBarMode) {
+                            hasTopTabs = topBarMode
                             ViewCompat.requestApplyInsets(findViewById(android.R.id.content))
                         }
                     }
-                    val topBarMode = isLandscape && !horizontalBarActive
                     val bottomNavigationSurfaceHeight = horizontalBar?.height ?: NavigationBarSurfaceHeight
                     val bottomNavigationHorizontalMargin = horizontalBar?.sideMargin ?: BottomBarHorizontalPadding
                     val bottomNavigationReservation = bottomNavigationSurfaceHeight + NavigationBarBottomMargin
@@ -1086,21 +1098,20 @@ class MainActivity : ComponentActivity() {
                         }
                         onDispose { }
                     }
-                    val immersiveLandscapePlayer = playerContentVisible &&
-                        windowConfiguration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    val immersivePlayer = playerContentVisible && usesWideLayout
                     // Glasmio owns status bar visibility throughout the horizontal bottom bar layout.
                     val playerSystemBars = if (horizontalBarActive) {
                         WindowInsetsCompat.Type.navigationBars()
                     } else WindowInsetsCompat.Type.systemBars()
-                    DisposableEffect(windowInsetsController, immersiveLandscapePlayer, playerSystemBars) {
+                    DisposableEffect(windowInsetsController, immersivePlayer, playerSystemBars) {
                         val previousBehavior = windowInsetsController.systemBarsBehavior
-                        if (immersiveLandscapePlayer) {
+                        if (immersivePlayer) {
                             windowInsetsController.systemBarsBehavior =
                                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                             windowInsetsController.hide(playerSystemBars)
                         }
                         onDispose {
-                            if (immersiveLandscapePlayer) {
+                            if (immersivePlayer) {
                                 windowInsetsController.show(playerSystemBars)
                                 windowInsetsController.systemBarsBehavior = previousBehavior
                             }
@@ -1265,6 +1276,81 @@ class MainActivity : ComponentActivity() {
                     val searchToolbarVisible = active && !(topBarMode && adaptiveNavigation.sidebarExpanded)
                     val landscapeTopSearchOverlay = topBarMode && searchToolbarVisible
                     val alternateVersionPicker = rememberTrackAlternateVersionPicker(sourceRouter.registry, sourcePreferences, database)
+                    val currentPlayerSheet by rememberUpdatedState(playerBottomSheetState)
+                    suspend fun expandExternalTrackPlayer(
+                        connection: PlayerConnection,
+                        trackRef: TrackRef,
+                        requested: () -> Boolean,
+                    ) {
+                        if (pictureInPictureMode) return
+                        val ready = withTimeoutOrNull(3_000) {
+                            connection.service.currentMediaMetadata.first { it?.trackRef == trackRef }
+                            snapshotFlow { playerVisibilitySynchronized }.first { it }
+                            true
+                        } ?: false
+                        if (!ready || !requested() || pictureInPictureMode || playerConnection !== connection ||
+                            connection.service.currentMediaMetadata.value?.trackRef != trackRef) return
+                        selectionToolbar.content.value = null
+                        playerLyricsRequest.value = false
+                        if (!currentPlayerSheet.isExpanded) currentPlayerSheet.expandSoft()
+                    }
+                    suspend fun openLink(request: ExternalMusicLinks.Request, requested: () -> Boolean) {
+                        val link = when (request) {
+                            is ExternalMusicLinks.Request.View -> checkNotNull(sourceLinks.resolveUrl(request.url))
+                            is ExternalMusicLinks.Request.Clipboard -> request.link
+                        }
+                        if (!requested()) return
+                        val target = link.target
+                        if (target is SourceLinkTarget.Content && target.ref is TrackRef) {
+                            val track = checkNotNull(sourceLinks.loadTrack(link))
+                            // A cold VIEW launch can precede both service binding and queue restoration.
+                            val connection = checkNotNull(withTimeoutOrNull(10_000) {
+                                snapshotFlow { playerConnection }.filterNotNull().first().also {
+                                    it.service.awaitPlaybackRestore()
+                                }
+                            })
+                            if (!sourceLinks.isCurrent(link) || !requested()) return
+                            check(connection === playerConnection)
+                            val metadata = track.toMediaMetadata()
+                            val media = metadata.toMediaItem()
+                            connection.playQueue(ListQueue(id = "link-${media.mediaId}", title = track.title,
+                                items = listOf(media.mediaId to media)))
+                            if (request is ExternalMusicLinks.Request.View) {
+                                request.queued = true
+                                expandExternalTrackPlayer(connection, metadata.trackRef, requested)
+                            }
+                            return
+                        }
+                        // PiP can play a track, but page destinations require the full activity.
+                        snapshotFlow { pictureInPictureMode }.first { !it }
+                        if (!sourceLinks.isCurrent(link) || !requested()) return
+                        playerLyricsRequest.value = false
+                        if (currentPlayerSheet.isContentVisible) currentPlayerSheet.collapseSoft()
+                        when (target) {
+                            is SourceLinkTarget.Content -> navigateSourceContent(navController, target.ref)
+                            is SourceLinkTarget.Feature -> {
+                                require(target.route == Screen.ListenTogether.route)
+                                val invitation = target.parameters.get("invitationText")?.asString.orEmpty()
+                                require(invitation.isNotBlank())
+                                navController.openListenInvitation(link.providerId, invitation)
+                            }
+                        }
+                    }
+                    LaunchedEffect(lifecycleOwner, navController) {
+                        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            externalLinks.collectPending { request, isCurrent ->
+                                try {
+                                    openLink(request, isCurrent)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    if (isCurrent()) {
+                                        Toast.makeText(context, R.string.external_link_open_failed, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (pictureInPictureMode) {
                         playerConnection?.let { FloatingLyricsPipScreen(playerConnection = it) }
                         return@BoxWithConstraints
@@ -1430,11 +1516,11 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     val librarySharePresenter = if (SupportsDetachedLibraryShareBackdrop) {
-                                        remember(bottomControlsBackdrop, headerMotion, isLandscape, playerBottomSheetState) {
+                                        remember(bottomControlsBackdrop, headerMotion, usesWideLayout, playerBottomSheetState) {
                                             LibrarySharePresenter(bottomControlsBackdrop) {
                                                 val frame = headerMotion.frame.value
                                                 val route = navController.currentRoute
-                                                !isLandscape &&
+                                                !usesWideLayout &&
                                                     !playerBottomSheetState.isContentVisible &&
                                                     !playerBottomSheetState.isDragging &&
                                                     selectionToolbar.content.value == null &&
@@ -1860,8 +1946,11 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        LaunchedEffect(recognizeClipboardLinks) {
-                            if (recognizeClipboardLinks && !clipboardInspected) {
+                        LaunchedEffect(recognizeClipboardLinks, receivedView) {
+                            if (receivedView) {
+                                clipboardInspected = true
+                                clipboardLink = null
+                            } else if (recognizeClipboardLinks && !clipboardInspected) {
                                 clipboardInspected = true
                                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 val text = clipboard.primaryClip
@@ -1873,38 +1962,11 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         ClipboardLinkPrompt(
-                            link = clipboardLink,
+                            link = clipboardLink.takeUnless { receivedView },
                             onDismiss = { clipboardLink = null },
                             onOpen = { detectedLink ->
                                 clipboardLink = null
-                                lifecycleScope.launch {
-                                    try {
-                                        if (!sourceLinks.isCurrent(detectedLink)) throw com.ljyh.mei.source.api.SourceException(com.ljyh.mei.source.api.SourceErrorCode.MISSING_PROVIDER)
-                                        when (val target = detectedLink.target) {
-                                            is com.ljyh.mei.source.api.SourceLinkTarget.Content -> {
-                                                if (target.ref is com.ljyh.mei.source.api.TrackRef) {
-                                                    val track = sourceRouter.getTrack(target.ref) ?: error(getString(R.string.clipboard_song_not_found))
-                                                    if (!sourceLinks.isCurrent(detectedLink)) return@launch
-                                                    val media = track.toMediaMetadata().toMediaItem()
-                                                    playerConnection?.playQueue(ListQueue(
-                                                        id = "clipboard-${media.mediaId}", title = track.title,
-                                                        items = listOf(media.mediaId to media),
-                                                    ))
-                                                } else com.ljyh.mei.ui.screen.source.navigateSourceContent(navController, target.ref)
-                                            }
-                                            is com.ljyh.mei.source.api.SourceLinkTarget.Feature -> {
-                                                if (target.route == Screen.ListenTogether.route) {
-                                                    navController.currentBackStackEntry?.savedStateHandle?.set(
-                                                        "listen_invitation", target.parameters.get("invitationText")?.asString.orEmpty())
-                                                    Screen.ListenTogether.navigate(navController) { addQuery("providerId", Uri.encode(detectedLink.providerId)) }
-                                                }
-                                            }
-                                        }
-                                    } catch (cancelled: CancellationException) { throw cancelled }
-                                    catch (_: Exception) {
-                                        Toast.makeText(this@MainActivity, getString(R.string.clipboard_open_failed, ""), Toast.LENGTH_LONG).show()
-                                    }
-                                }
+                                externalLinks.confirmClipboard(detectedLink)
                             },
                         )
                         com.ljyh.mei.ui.screen.source.SourcePlatformEffectHost(sourceEffects)
@@ -1964,8 +2026,17 @@ class MainActivity : ComponentActivity() {
     }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        externalLinks.pendingViewUrl?.let { outState.putString(PENDING_MUSIC_URL, it) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            externalLinks.receive(intent.action, intent.dataString, intent.flags)
+            return
+        }
         setIntent(intent)
         readFloatingLyricsIntent(intent)
         readRecognitionIntent(intent)
@@ -2067,12 +2138,11 @@ private fun Preferences.glassHdrOutputEnabled(): Boolean =
 /** Keep status-bar-based page chrome below the floating window controls. */
 internal fun applyPageTopInsets(
     insets: WindowInsetsCompat,
-    landscape: Boolean,
-    horizontalBottomBar: Boolean = false,
+    hasTopTabs: Boolean,
 ): WindowInsetsCompat {
     val statusType = WindowInsetsCompat.Type.statusBars()
     val visibleStatus = insets.getInsets(statusType)
-    val status = if (landscape && !horizontalBottomBar) {
+    val status = if (hasTopTabs) {
         insets.getInsetsIgnoringVisibility(statusType)
     } else visibleStatus
     val captionTop = insets.getInsets(WindowInsetsCompat.Type.captionBar()).top

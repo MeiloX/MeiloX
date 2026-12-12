@@ -264,10 +264,6 @@ class PlayerViewModel @Inject constructor(
         sourceLikePreview = null
     }
 
-    fun like(id: String) {
-        mediaMetadata?.takeIf { it.trackRef.trackId == id || TrackRefCodec.mediaId(it.trackRef) == id }?.let(::like)
-    }
-
     private fun sourceLikeError(error: Exception): String = when ((error as? SourceException)?.code) {
         SourceErrorCode.AUTH_REQUIRED, SourceErrorCode.AUTH_EXPIRED -> "请在音源管理中更新登录状态"
         SourceErrorCode.MISSING_PROVIDER -> "来源未安装或已停用"

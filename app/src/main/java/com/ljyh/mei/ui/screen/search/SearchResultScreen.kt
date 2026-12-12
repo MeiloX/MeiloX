@@ -25,9 +25,7 @@ import androidx.media3.common.util.UnstableApi
 import com.ljyh.mei.R
 import com.ljyh.mei.constants.PodcastsEnabledKey
 import com.ljyh.mei.data.model.MediaMetadata
-import com.ljyh.mei.data.model.toMediaItem
 import com.ljyh.mei.data.model.toMediaMetadata
-import com.ljyh.mei.playback.queue.ListQueue
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.item.rememberTrackMenuAnchorState
 import com.ljyh.mei.ui.component.player.OverlayState
@@ -77,12 +75,8 @@ fun SearchResultScreen(
     var searchActive by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<OverlayState>(OverlayState.None) }
     val trackMenuAnchor = rememberTrackMenuAnchorState()
-    val playTracks: (List<MediaMetadata>, Int) -> Unit = { songs, index ->
-        player?.playQueue(ListQueue(
-            id = "SourceSearch-$providerId-$submittedQuery", title = "搜索: $submittedQuery",
-            items = songs.map { song -> song.toMediaItem().let { it.mediaId to it } },
-            startIndex = index, position = 0,
-        ))
+    val playTracks: (List<Track>, Int) -> Unit = { songs, index ->
+        viewModel.playbackQueue(songs, index, "搜索: $submittedQuery")?.let { player?.playQueue(it) }
     }
     val contentType = when (selectedType) {
         SearchType.Album -> ContentType.ALBUM
@@ -104,7 +98,7 @@ fun SearchResultScreen(
     Box(Modifier.fillMaxSize()) {
         MeiloXPinnedListPage(
             title = stringResource(R.string.search_details_title), bottomPadding = bottom, listState = listState,
-            topContentPaddingAdjustment = if (com.ljyh.mei.ui.component.utils.rememberDeviceInfo().isLandscape)
+            topContentPaddingAdjustment = if (com.ljyh.mei.ui.component.utils.rememberDeviceInfo().usesWideLayout)
                 com.ljyh.mei.constants.LandscapeSearchTopAdjustment else 0.dp,
             verticalArrangement = Arrangement.spacedBy(0.dp), onNavigateBack = navController::navigateUp,
             actions = { listOf(sourcePickerHeaderAction(choices, providerId, viewModel::selectProvider)) },
@@ -159,12 +153,12 @@ fun SearchResultScreen(
                 }
             }
             else if (selectedType == SearchType.Song) SourceTrackResults(state, providers,
-                onPlay = { tracks, index -> playTracks(tracks.map { it.toMediaMetadata() }, index) },
+                onPlay = playTracks,
                 onLoadMore = viewModel::loadMore, onRetry = { viewModel.search(submittedQuery, force = true) },
                 onSongMore = onTrackMore, showProviderName = false, menuAnchorState = trackMenuAnchor)
             else {
                 sourceContentItems(state.items, providers, { navigateSourceContent(navController, it) },
-                    { tracks, index -> playTracks(tracks.map { it.toMediaMetadata() }, index) },
+                    playTracks,
                     { track, anchor -> onTrackMore(track.toMediaMetadata(), anchor) }, "typed-search",
                     menuAnchorState = trackMenuAnchor,
                     subtitle = { sourceSearchSubtitle(it) })

@@ -1,6 +1,13 @@
 package com.ljyh.mei.ui.screen.podcast
 
 import com.ljyh.mei.data.model.toSourceTrack
+import com.ljyh.mei.data.model.toMediaItem
+import com.ljyh.mei.data.model.toMediaMetadata
+import com.ljyh.mei.playback.queue.Queue
+import com.ljyh.mei.playback.queue.SourceContentQueue
+import com.ljyh.mei.source.api.SourcePage
+import com.ljyh.mei.source.api.Track
+import com.ljyh.mei.source.core.SourceRouter
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ljyh.mei.source.shared.OnlinePodcast as Podcast
@@ -8,6 +15,7 @@ import com.ljyh.mei.source.shared.OnlinePodcastDetail as PodcastDetail
 import com.ljyh.mei.source.shared.OnlinePodcastHome as PodcastHome
 import com.ljyh.mei.source.shared.OnlinePodcastPage as PodcastPage
 import com.ljyh.mei.source.shared.OnlinePodcastProgramPage as PodcastProgramPage
+import com.ljyh.mei.source.shared.OnlinePodcastProgram
 import com.ljyh.mei.source.shared.SharedOnlineRepository
 import com.ljyh.mei.source.shared.VOICE_COLLECTION_KIND
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -266,6 +274,7 @@ class PodcastDetailViewModel @Inject constructor(
     onlineRepository: SharedOnlineRepository,
     savedStateHandle: androidx.lifecycle.SavedStateHandle,
     private val mediaUriProvider: com.ljyh.mei.playback.MediaUriProvider,
+    private val router: SourceRouter,
 ) : ViewModel() {
     private val repository = onlineRepository.screen("podcast-detail", savedStateHandle["providerId"])
     private val isVoiceCollection = savedStateHandle.get<String>("kind") == VOICE_COLLECTION_KIND
@@ -290,6 +299,36 @@ class PodcastDetailViewModel @Inject constructor(
         owner.ensureCurrent()
         if (metadata.trackRef.providerId != owner.providerId) throw com.ljyh.mei.source.api.SourceException(com.ljyh.mei.source.api.SourceErrorCode.INVALID_RESPONSE)
         return mediaUriProvider.resolveDownloadSource(metadata.toSourceTrack(), quality.text).also { owner.ensureCurrent() }
+    }
+
+    internal fun playbackQueue(id: String, queueId: String, displayed: List<OnlinePodcastProgram>, selectedId: String?,
+        filtered: Boolean): Queue? {
+        val detail = state.value.detail ?: return null
+        if (loadedId != id) return null
+        val programs = if (filtered) displayed else allProgramsCache ?: detail.programs
+        val playable = programs.filter { it.mainTrackRef != null }
+        val index = if (selectedId == null) 0 else playable.indexOfFirst { it.id == selectedId }
+        if (index !in playable.indices) return null
+        val voice = isVoiceCollection
+        val source = repository
+        val more = !filtered && allProgramsCache == null && detail.hasMore
+        val total = detail.totalCount.takeIf { it > playable.size && playable.size == detail.nextOffset }
+        val seen = programs.mapTo(mutableSetOf()) { it.id }
+        return SourceContentQueue.forPages(router, queueId, detail.podcast.name, playable.map { it.toTrack() },
+            index, more, detail.nextOffset.toString(), total,
+            mediaItemFactory = { it.toMediaMetadata().copy(isPodcast = true).toMediaItem() }) { request ->
+            var offset = request.cursor?.toInt() ?: request.offset
+            val tracks = mutableListOf<Track>()
+            var hasMore: Boolean
+            do {
+                val page = source.podcastPrograms(id, offset, request.limit, voice)
+                offset += page.fetchedCount
+                hasMore = page.hasMore && page.fetchedCount > 0
+                page.programs.filter { it.mainTrackRef != null && seen.add(it.id) }
+                    .mapTo(tracks) { it.toTrack() }
+            } while (hasMore && tracks.isEmpty() && (total == null || request.cursor != null))
+            SourcePage(tracks, hasMore, offset.toString())
+        }
     }
 
     /** Reads every page for search and bulk actions without disturbing scroll pagination. */

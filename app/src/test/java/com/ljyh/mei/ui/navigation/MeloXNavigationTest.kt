@@ -5,6 +5,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.ljyh.mei.constants.MiniPlayerInlineVerticalTravel
+import com.ljyh.mei.ui.component.utils.DeviceInfo
 import com.ljyh.mei.ui.screen.Screen
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -13,6 +14,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MeloXNavigationTest {
+    @Test
+    fun largeNearSquareWindowsUseTabletLayoutInBothOrientations() {
+        for ((width, height) in listOf(711 to 770, 770 to 711, 600 to 600, 600 to 750, 1280 to 800)) {
+            val window = DeviceInfo(width, height)
+            assertTrue(window.toString(), window.usesTabletLayout)
+            assertTrue(window.toString(), window.usesWideLayout)
+        }
+        for ((width, height) in listOf(377 to 896, 372 to 428, 599 to 600, 600 to 751, 768 to 1024)) {
+            val window = DeviceInfo(width, height)
+            assertFalse(window.toString(), window.usesTabletLayout)
+            assertFalse(window.toString(), window.usesWideLayout)
+        }
+        val phoneLandscape = DeviceInfo(896, 377)
+        assertTrue(phoneLandscape.usesWideLayout)
+        assertFalse(phoneLandscape.usesTabletLayout)
+    }
+
     @Test
     fun ordinaryDetailsKeepBottomNavigationAndDedicatedBottomChromeTakesPriority() {
         assertTrue(allowsBottomNavigation(Screen.AppearanceSettings.route))

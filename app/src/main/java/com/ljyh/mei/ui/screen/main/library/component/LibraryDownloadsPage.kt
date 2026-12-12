@@ -116,7 +116,7 @@ internal fun LibraryDownloadsPage(
     viewModel: LocalLibraryViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val landscape = rememberDeviceInfo().isLandscape
+    val landscape = rememberDeviceInfo().usesWideLayout
     val navController = LocalNavController.current
     val player = LocalPlayerConnection.current
     val colors = LocalGlassColors.current
@@ -162,7 +162,7 @@ internal fun LibraryDownloadsPage(
     val playable = entries.filter { it.canPlay }
     val pageTitle = stringResource(if (isCategoryPage) R.string.app_tab_library_downloads else R.string.app_tab_library)
     val queueTitle = stringResource(R.string.app_tab_library_downloads)
-    fun play(entry: DownloadLibraryEntry) {
+    fun play(entry: DownloadLibraryEntry, randomStart: Boolean = false) {
         val index = playable.indexOfFirst { it.key == entry.key }
         if (index < 0) return
         player?.playQueue(ListQueue(
@@ -170,7 +170,7 @@ internal fun LibraryDownloadsPage(
             title = queueTitle,
             items = playable.mapNotNull { row -> row.song?.toMediaMetadata()?.toMediaItem()?.let { it.mediaId to it } },
             startIndex = index,
-        ))
+        ), randomStart = randomStart)
     }
     fun scanDevice() {
         if (viewModel.hasAudioPermission()) {
@@ -263,7 +263,7 @@ internal fun LibraryDownloadsPage(
                     systemName = "play.fill",
                     detail = stringResource(R.string.local_library_count, entries.size),
                     onClick = if (playable.isNotEmpty() && player != null) {
-                        { playable.firstOrNull()?.let(::play) }
+                        { play(playable.first(), randomStart = true) }
                     } else null,
                 )
             }
@@ -390,7 +390,7 @@ internal fun DownloadLibraryRow(
     entry: DownloadLibraryEntry,
     onPlay: () -> Unit,
     onMore: (Rect) -> Unit,
-    landscape: Boolean = rememberDeviceInfo().isLandscape,
+    landscape: Boolean = rememberDeviceInfo().usesWideLayout,
     showDivider: Boolean = true,
     menuAnchorState: TrackMenuAnchorState? = null,
 ) {

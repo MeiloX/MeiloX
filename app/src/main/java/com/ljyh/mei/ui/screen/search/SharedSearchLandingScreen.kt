@@ -136,7 +136,7 @@ fun SharedSearchLandingScreen(
     val history = remember(historyJson) { decodeSearchHistory(historyJson) }
     var showAllHistory by rememberSaveable { mutableStateOf(false) }
 
-    val isLandscape = rememberDeviceInfo().isLandscape
+    val isLandscape = rememberDeviceInfo().usesWideLayout
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val categorySpacing = if (isLandscape) 16.dp else 12.dp
         val categoryColumns = if (isLandscape) {

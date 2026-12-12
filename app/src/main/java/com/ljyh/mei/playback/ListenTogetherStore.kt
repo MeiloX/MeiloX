@@ -64,6 +64,12 @@ class ListenTogetherStore @Inject constructor(@ApplicationContext private val co
                 _state.value = _state.value.copy(providerId = bound.providerId)
                 refresh()
             } catch (cancelled: CancellationException) { throw cancelled
+            } catch (error: SourceException) {
+                val message = when (error.code) {
+                    SourceErrorCode.AUTH_REQUIRED, SourceErrorCode.AUTH_EXPIRED -> context.getString(R.string.source_auth_error)
+                    else -> error.message
+                }
+                _state.value = _state.value.copy(isLoading = false, error = message)
             } catch (error: Exception) { _state.value = _state.value.copy(isLoading = false, error = error.message) }
         }
     }

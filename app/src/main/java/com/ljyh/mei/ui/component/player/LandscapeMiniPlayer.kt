@@ -92,11 +92,13 @@ internal fun LandscapeMiniPlayer(
     val stringNext = stringResource(R.string.player_next)
     val playPauseDescription = stringResource(if (playing) R.string.player_pause else R.string.player_play)
     val transitioning by remember(sheet) { derivedStateOf { sheet?.isTransitioning == true } }
-    Box(
+    BoxWithConstraints(
         modifier.widthIn(max = 768.dp).fillMaxWidth()
             .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val showAllActions = maxWidth >= 544.dp
+        val showSkipButtons = maxWidth >= 368.dp
         GlassSurface(
             modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().height(LandscapeMiniPlayerHeight)
                 .then(if (hasTrack) gestureModifier else Modifier)
@@ -131,10 +133,10 @@ internal fun LandscapeMiniPlayer(
                         warmWhileVisible = true) { !sheet.isTransitioning } else Modifier),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LandscapePlayerButton("shuffle", stringResource(R.string.notification_mode_shuffle),
+                if (showAllActions) LandscapePlayerButton("shuffle", stringResource(R.string.notification_mode_shuffle),
                     iconSize = 20.dp, selected = shuffle, toggle = true, enabled = hasTrack && (!fmEnabled || autoplayEnabled),
                     onClick = { connection?.service?.setShuffleModeEnabled(!shuffle) })
-                PlayerTransportButton(
+                if (showSkipButtons) PlayerTransportButton(
                     onClick = { previousClicks++; connection?.seekToPrevious() },
                     enabled = previous,
                     modifier = Modifier.size(44.dp).semantics {
@@ -168,7 +170,7 @@ internal fun LandscapeMiniPlayer(
                             modifier = Modifier.absoluteOffset(x = if (symbol == "play.fill") 2.dp else 0.dp))
                     }
                 }
-                PlayerTransportButton(
+                if (showSkipButtons) PlayerTransportButton(
                     onClick = { nextClicks++; connection?.seekToNext() },
                     enabled = next,
                     modifier = Modifier.size(44.dp).semantics {
@@ -179,7 +181,7 @@ internal fun LandscapeMiniPlayer(
                         tint = colors.content.copy(alpha = if (next) 1f else .3f),
                         weight = FontWeight.SemiBold)
                 }
-                LandscapePlayerButton(if (repeat == Player.REPEAT_MODE_ONE) "repeat.1" else "repeat",
+                if (showAllActions) LandscapePlayerButton(if (repeat == Player.REPEAT_MODE_ONE) "repeat.1" else "repeat",
                     stringResource(R.string.loop_playback), iconSize = 20.dp, selected = repeat != Player.REPEAT_MODE_OFF, toggle = true,
                     enabled = hasTrack,
                     onClick = {
@@ -239,10 +241,12 @@ internal fun LandscapeMiniPlayer(
                         sheet, sheet.miniTrailingContent, warmWhileVisible = true,
                     ) { !sheet.isTransitioning } else Modifier),
                 ) {
-                    LandscapePlayerButton("ellipsis", stringResource(R.string.more_actions_title),
-                        targetSize = 48.dp, iconSize = 24.dp, enabled = hasTrack, onClick = { actions.onMoreClick?.invoke() })
-                    LandscapePlayerButton("quote.bubble", stringResource(R.string.player_action_lyrics),
-                        targetSize = 48.dp, iconSize = 24.dp, enabled = hasTrack, onClick = { actions.onLyricsClick?.invoke() })
+                    if (showAllActions) {
+                        LandscapePlayerButton("ellipsis", stringResource(R.string.more_actions_title),
+                            targetSize = 48.dp, iconSize = 24.dp, enabled = hasTrack, onClick = { actions.onMoreClick?.invoke() })
+                        LandscapePlayerButton("quote.bubble", stringResource(R.string.player_action_lyrics),
+                            targetSize = 48.dp, iconSize = 24.dp, enabled = hasTrack, onClick = { actions.onLyricsClick?.invoke() })
+                    }
                     LandscapePlayerButton("list.bullet", stringResource(R.string.player_action_queue),
                         targetSize = 48.dp, iconSize = 24.dp, enabled = hasTrack, onClick = { actions.onQueueClick?.invoke() })
                 }

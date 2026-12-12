@@ -284,7 +284,7 @@ fun SourceFeedScreen(
         val discoverColumns = if (device.isTablet) ((maxWidth - 20.dp) / 176.dp).toInt().coerceAtLeast(1) else 2
         val refreshing = state.providerId == selectedId && state.refreshing
         val showHomeShimmer = kind == FeedKind.HOME && (state.providerId != selectedId || state.loading && state.sections.isEmpty())
-        val showsLargeTitle = !device.isLandscape
+        val showsLargeTitle = !device.usesWideLayout
         val collapseState = rememberMeiloXTitleCollapseState(listState, showsLargeTitle)
         val scrollEdgeState = rememberGlasmioHeaderScrollEdgeState(listState)
         val collapseProvider = remember(collapseState) { { collapseState.value } }
@@ -401,7 +401,7 @@ internal fun SourceFeedSectionContent(
     availableWidth: Dp = Dp.Unspecified,
 ) {
     val device = rememberDeviceInfo()
-    val landscape = device.isLandscape
+    val landscape = device.usesWideLayout
     val spacing = homeCardSpacing(landscape)
     val tracks = remember(section.items) { section.items.filterIsInstance<SourceItem.TrackItem>().map { it.track } }
     Column(Modifier.fillMaxWidth()) {
@@ -666,6 +666,9 @@ internal fun sourceLibrarySearchQueue(id: String, title: String, tracks: List<Tr
     }, startIndex = index)
 }
 
+internal fun Track.matchesLibraryQuery(query: String): Boolean = title.contains(query, true) ||
+    artists.any { it.name.contains(query, true) } || album.title.contains(query, true)
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun SourceLibraryScreen(
@@ -746,7 +749,7 @@ fun SourceLibraryScreen(
     }
     val bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
     val choices = remember(providers) { libraryProviders(providers) }
-    val landscape = rememberDeviceInfo().isLandscape
+    val landscape = rememberDeviceInfo().usesWideLayout
     val collectionHorizontalPadding = if (landscape) 32.dp else 16.dp
     val collectionRowPadding = if (landscape) 0.dp else 4.dp
     val colors = LocalGlassColors.current
@@ -762,7 +765,7 @@ fun SourceLibraryScreen(
         viewModel = viewModel, queueRequest = SourceContentRequest.Library(collection, selectedId), randomStart = true)
     fun playVisible(tracks: List<Track>, index: Int, randomStart: Boolean = false) {
         if (query.text.isNotBlank()) {
-            sourceLibrarySearchQueue("source-library-search:$selectedId:${collection.name}", libraryCollectionTitle(collection), tracks, index)
+            viewModel.filteredLibraryQueue(tracks, index, libraryCollectionTitle(collection), query.text.trim())
                 ?.let { player?.playQueue(it, randomStart = randomStart) }
         } else if (randomStart) playAll(tracks, index) else play(tracks, index)
     }
@@ -889,7 +892,7 @@ fun SourceLibraryScreen(
         podcastViewModel?.ensureSubscriptionsLoaded()
     }
     val cloudViewModel: CloudMusicViewModel? = if (page == LibraryPage.Cloud) sourceLibraryFeatureViewModel("library-cloud:$featureOwner") {
-        CloudMusicViewModel(online.repository().screen("library-cloud", selectedId))
+        CloudMusicViewModel(online.repository().screen("library-cloud", selectedId), online.router())
     } else null
     val cloudState = cloudViewModel?.state?.collectAsState()?.value
     val historyViewModel: HistoryViewModel? = if (page == LibraryPage.History) sourceLibraryFeatureViewModel("library-history:$featureOwner") {
@@ -916,7 +919,7 @@ fun SourceLibraryScreen(
         val needle = query.text.trim()
         if (needle.isEmpty()) displayed
         else displayed.filter { item -> item.title.contains(needle, true) || when (item) {
-            is SourceItem.TrackItem -> item.track.artists.any { it.name.contains(needle, true) } || item.track.album.title.contains(needle, true)
+            is SourceItem.TrackItem -> item.track.matchesLibraryQuery(needle)
             is SourceItem.PlaylistItem -> item.playlist.creatorName.contains(needle, true) ||
                 (item.ref == likedPlaylistRef && likedPlaylistTitle.contains(needle, true))
             is SourceItem.AlbumItem -> item.album.artists.any { it.name.contains(needle, true) }
@@ -1089,7 +1092,7 @@ fun SourceLibraryScreen(
                         }
                     }
                     if (page == LibraryPage.Cloud) {
-                        cloudState?.let { libraryCloudItems(it, player, query.text.trim(), ownerKey = cloudViewModel) { cloudViewModel?.loadMore() } }
+                        cloudState?.let { libraryCloudItems(it, player, query.text.trim(), cloudViewModel) }
                     } else if (page == LibraryPage.History) {
                         libraryHistoryItems(historyState, player, query.text.trim())
                     } else {
@@ -1213,6 +1216,7 @@ fun SourceLibraryScreen(
 @dagger.hilt.EntryPoint
 @dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
 internal interface SourceLibraryOnlineEntryPoint {
+    fun router(): com.ljyh.mei.source.core.SourceRouter
     fun repository(): com.ljyh.mei.source.shared.SharedOnlineRepository
     fun history(): com.ljyh.mei.di.repository.HistoryRepository
 }
