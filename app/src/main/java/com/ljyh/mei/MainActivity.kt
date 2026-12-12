@@ -311,6 +311,7 @@ import com.ljyh.mei.ui.screen.source.LibrarySharePresenter
 import com.ljyh.mei.ui.screen.source.LocalLibrarySharePresenter
 import com.ljyh.mei.ui.screen.source.SupportsDetachedLibraryShareBackdrop
 import com.ljyh.mei.ui.screen.source.navigateSourceContent
+import com.ljyh.mei.ui.screen.listentogether.openListenInvitation
 import com.ljyh.mei.ui.navigation.MeiNavEntryViewModelStoreOwner
 import com.ljyh.mei.ui.navigation.MeiNavigator
 import com.ljyh.mei.ui.navigation.MeiRoute
@@ -396,8 +397,8 @@ class MainActivity : ComponentActivity() {
         readWidgetDestination(intent)
         if (savedInstanceState != null) {
             externalLinks.receive(Intent.ACTION_VIEW, savedInstanceState.getString(PENDING_MUSIC_URL))
-        } else if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-            externalLinks.receive(intent.action, intent.dataString)
+        } else {
+            externalLinks.receive(intent.action, intent.dataString, intent.flags)
         }
         enableEdgeToEdge()
         val contentRoot = findViewById<android.view.View>(android.R.id.content)
@@ -1209,7 +1210,7 @@ class MainActivity : ComponentActivity() {
                     val searchToolbarVisible = active && !(topBarMode && adaptiveNavigation.sidebarExpanded)
                     val landscapeTopSearchOverlay = topBarMode && searchToolbarVisible
                     val alternateVersionPicker = rememberTrackAlternateVersionPicker(sourceRouter.registry, sourcePreferences, database)
-                    // Decoupled presentation hook for external track links; remove this call to keep mini-player behavior.
+                    val currentPlayerSheet by rememberUpdatedState(playerBottomSheetState)
                     suspend fun expandExternalTrackPlayer(
                         connection: PlayerConnection,
                         trackRef: TrackRef,
@@ -1221,69 +1222,64 @@ class MainActivity : ComponentActivity() {
                             snapshotFlow { playerVisibilitySynchronized }.first { it }
                             true
                         } ?: false
-                        if (!ready || !requested() || pictureInPictureMode) return
+                        if (!ready || !requested() || pictureInPictureMode || playerConnection !== connection ||
+                            connection.service.currentMediaMetadata.value?.trackRef != trackRef) return
                         selectionToolbar.content.value = null
                         playerLyricsRequest.value = false
-                        if (!playerBottomSheetState.isExpanded) playerBottomSheetState.expandSoft()
+                        if (!currentPlayerSheet.isExpanded) currentPlayerSheet.expandSoft()
                     }
-                    suspend fun openLink(
-                        link: OwnedSourceLink,
-                        requested: () -> Boolean,
-                        onTrackQueued: suspend (PlayerConnection, TrackRef) -> Unit = { _, _ -> },
-                    ) {
-                        check(sourceLinks.isCurrent(link))
+                    suspend fun openLink(request: ExternalMusicLinks.Request, requested: () -> Boolean) {
+                        val link = when (request) {
+                            is ExternalMusicLinks.Request.View -> checkNotNull(sourceLinks.resolveUrl(request.url))
+                            is ExternalMusicLinks.Request.Clipboard -> request.link
+                        }
                         if (!requested()) return
                         val target = link.target
                         if (target is SourceLinkTarget.Content && target.ref is TrackRef) {
-                            val track = sourceRouter.getTrack(target.ref) ?: error(getString(R.string.clipboard_song_not_found))
+                            val track = checkNotNull(sourceLinks.loadTrack(link))
                             // A cold VIEW launch can precede both service binding and queue restoration.
-                            val connection = snapshotFlow { playerConnection }.filterNotNull().first()
-                            connection.service.awaitPlaybackRestore()
+                            val connection = checkNotNull(withTimeoutOrNull(10_000) {
+                                snapshotFlow { playerConnection }.filterNotNull().first().also {
+                                    it.service.awaitPlaybackRestore()
+                                }
+                            })
                             if (!sourceLinks.isCurrent(link) || !requested()) return
+                            check(connection === playerConnection)
                             val metadata = track.toMediaMetadata()
                             val media = metadata.toMediaItem()
                             connection.playQueue(ListQueue(id = "link-${media.mediaId}", title = track.title,
                                 items = listOf(media.mediaId to media)))
-                            onTrackQueued(connection, metadata.trackRef)
+                            if (request is ExternalMusicLinks.Request.View) {
+                                request.queued = true
+                                expandExternalTrackPlayer(connection, metadata.trackRef, requested)
+                            }
                             return
                         }
                         // PiP can play a track, but page destinations require the full activity.
                         snapshotFlow { pictureInPictureMode }.first { !it }
                         if (!sourceLinks.isCurrent(link) || !requested()) return
                         playerLyricsRequest.value = false
-                        if (playerBottomSheetState.isContentVisible) playerBottomSheetState.collapseSoft()
+                        if (currentPlayerSheet.isContentVisible) currentPlayerSheet.collapseSoft()
                         when (target) {
                             is SourceLinkTarget.Content -> navigateSourceContent(navController, target.ref)
-                            is SourceLinkTarget.Feature -> if (target.route == Screen.ListenTogether.route) {
-                                navController.currentBackStackEntry?.savedStateHandle?.set(
-                                    "listen_invitation", target.parameters.get("invitationText")?.asString.orEmpty())
-                                Screen.ListenTogether.navigate(navController) { addQuery("providerId", Uri.encode(link.providerId)) }
+                            is SourceLinkTarget.Feature -> {
+                                require(target.route == Screen.ListenTogether.route)
+                                val invitation = target.parameters.get("invitationText")?.asString.orEmpty()
+                                require(invitation.isNotBlank())
+                                navController.openListenInvitation(link.providerId, invitation)
                             }
                         }
                     }
-                    LaunchedEffect(lifecycleOwner, navController, playerBottomSheetState) {
+                    LaunchedEffect(lifecycleOwner, navController) {
                         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                             externalLinks.collectPending { request, isCurrent ->
                                 try {
-                                    val link = when (request) {
-                                        is ExternalMusicLinks.Request.View -> checkNotNull(sourceLinks.resolveUrl(request.url))
-                                        is ExternalMusicLinks.Request.Clipboard -> request.link
-                                    }
-                                    openLink(
-                                        link = link,
-                                        requested = isCurrent,
-                                        onTrackQueued = if (request is ExternalMusicLinks.Request.View) {
-                                            { connection, trackRef -> expandExternalTrackPlayer(connection, trackRef, isCurrent) }
-                                        } else {
-                                            { _, _ -> }
-                                        },
-                                    )
-                                } catch (cancelled: CancellationException) { throw cancelled }
-                                catch (_: Exception) {
+                                    openLink(request, isCurrent)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
                                     if (isCurrent()) {
-                                        val message = if (request is ExternalMusicLinks.Request.View) getString(R.string.external_link_open_failed)
-                                            else getString(R.string.clipboard_open_failed, "")
-                                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, R.string.external_link_open_failed, Toast.LENGTH_LONG).show()
                                     }
                                 }
                             }
@@ -2008,8 +2004,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) {
+            externalLinks.receive(intent.action, intent.dataString, intent.flags)
+            return
+        }
         setIntent(intent)
-        externalLinks.receive(intent.action, intent.dataString)
         readFloatingLyricsIntent(intent)
         readRecognitionIntent(intent)
         readWidgetDestination(intent)

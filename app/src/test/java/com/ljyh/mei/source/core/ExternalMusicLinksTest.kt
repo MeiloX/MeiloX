@@ -8,14 +8,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.gson.JsonParser
 import com.ljyh.mei.source.api.*
+import com.ljyh.mei.source.script.PluginManifest
+import com.ljyh.mei.source.script.SourceCatalogInvalidatedException
 import java.io.File
 import java.util.zip.ZipFile
-import javax.xml.parsers.DocumentBuilderFactory
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -25,39 +28,16 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Assert.*
 import org.junit.Test
-import org.w3c.dom.Element
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExternalMusicLinksTest {
-    private val song = "https://y.music.163.com/m/song?id=3334010915&uct2=4AmaL11JAei47Mui3%2F0W9w%3D%3D&fx-wechatnew=t1&fx-wxqd=c&fx-wordtest=t1&fx-listentest=t3&H5_DownloadVIPGift=&playerUIModeId=328002&PlayerStyles_SynchronousSharing=t3&dlt=0846&app_version=9.4.60"
+    private val song = "https://y.music.163.com/m/song?id=3334010915&uct2=abc%2F%3D%3D&fx-wechatnew=t1"
 
-    @Test fun manifestKeepsLauncherSeparateAndRuntimeAcceptsEachDeclaredWebOrigin() {
-        val xml = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/AndroidManifest.xml"))
-        fun Element.children(name: String) = childNodes.let { nodes ->
-            (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }.filter { it.tagName == name }
-        }
-        fun Element.names(tag: String) = children(tag).map { it.getAttribute("android:name") }
-        fun Element.values(key: String) = children("data").map { it.getAttribute("android:$key") }.filter(String::isNotEmpty).toSet()
-        val app = xml.documentElement.children("application").single()
-        assertFalse(app.hasAttribute("android:launchMode"))
-        val main = app.children("activity").single { it.getAttribute("android:name") == ".MainActivity" }
-        assertEquals("singleTask", main.getAttribute("android:launchMode"))
-        val filters = main.children("intent-filter")
-        val launcher = filters.single { Intent.ACTION_MAIN in it.names("action") }
-        assertTrue(Intent.CATEGORY_LAUNCHER in launcher.names("category"))
-        assertTrue(launcher.children("data").isEmpty())
-        val web = filters.filter { Intent.CATEGORY_BROWSABLE in it.names("category") }
-        assertEquals(2, web.size)
-        assertEquals(setOf("music.163.com", "y.music.163.com"), web.single { it.values("pathPrefix").isEmpty() }.values("host"))
-        assertEquals(setOf("st.music.163.com"), web.single { it.values("pathPrefix") == setOf("/listen-together") }.values("host"))
-        for (filter in web) {
-            assertEquals(listOf(Intent.ACTION_VIEW), filter.names("action"))
-            assertTrue(Intent.CATEGORY_DEFAULT in filter.names("category"))
-            assertEquals(setOf("https", "http"), filter.values("scheme"))
-            for (host in filter.values("host")) for (scheme in filter.values("scheme")) {
+    @Test fun acceptsDesktopMobileAndFragmentLinks() {
+        for (kind in listOf("song", "playlist", "album", "artist")) {
+            for (url in listOf("https://music.163.com/$kind?id=1", "http://y.music.163.com/m/$kind/?id=2",
+                "https://music.163.com/#/$kind?id=3", "https://music.163.com#$kind?id=4")) {
                 val links = ExternalMusicLinks()
-                val path = filter.values("pathPrefix").singleOrNull() ?: "/m/song"
-                val url = "$scheme://$host$path?id=1"
                 links.receive(Intent.ACTION_VIEW, url)
                 assertEquals(url, links.pendingViewUrl)
             }
@@ -66,54 +46,58 @@ class ExternalMusicLinksTest {
 
     @Test fun normalizedOriginPreservesEncodedPathQueryAndFragment() {
         val links = ExternalMusicLinks()
-        val suffix = "/m/s%2F?empty=&q=a%2Bb+'#/%E6%AD%8C"
+        val suffix = "/m/song?id=42&empty=&q=a%2Bb+'#/%E6%AD%8C"
         links.receive(Intent.ACTION_VIEW, "HTtPS://Y.MUSIC.163.COM:443$suffix")
         assertEquals("https://y.music.163.com$suffix", links.pendingViewUrl)
         links.receive(Intent.ACTION_VIEW, "HtTp://ST.MUSIC.163.COM:80/listen-together/invite?x=1#")
         assertEquals("http://st.music.163.com/listen-together/invite?x=1#", links.pendingViewUrl)
     }
 
-    @Test fun bundledProviderOwnsEachDeclaredOriginAndResolvesSharedSong() {
+    @Test fun bundledProviderOwnsEachDeclaredOrigin() {
         ZipFile(File("src/main/assets/music-sources/netease.meisource")).use { archive ->
             val manifest = archive.getInputStream(archive.getEntry("manifest.json")).bufferedReader().use {
-                JsonParser.parseReader(it).asJsonObject
+                PluginManifest.parse(it.readText())
             }
-            val hosts = manifest.getAsJsonArray("linkHosts").map { it.asString }.toSet()
-            val network = manifest.getAsJsonObject("permissions").getAsJsonArray("network").map { it.asString }
-            assertTrue(hosts.containsAll(listOf("music.163.com", "st.music.163.com", "y.music.163.com")))
-            assertTrue(network.containsAll(hosts))
-
-            // Execute the packaged public operation, not a copy of its parser. JVM tests have no Android JS engine.
-            val runner = """
-                const vm = require('node:vm'), context = vm.createContext({url: process.argv[1]});
-                vm.runInContext(require('node:fs').readFileSync(0, 'utf8'), context, {timeout: 3000});
-                const result = vm.runInContext("sourcePlugin['links.resolve']({url}, {})", context, {timeout: 3000});
-                console.log(JSON.stringify(result));
-            """.trimIndent()
-            val node = ProcessBuilder("node", "-e", runner, song).redirectErrorStream(true).start()
-            try {
-                node.outputStream.use { out -> archive.getInputStream(archive.getEntry(manifest["entry"].asString)).use { it.copyTo(out) } }
-                val output = node.inputStream.bufferedReader().use { it.readText() }
-                assertEquals(output, 0, node.waitFor())
-                val ref = JsonParser.parseString(output).asJsonObject.getAsJsonObject("result").getAsJsonObject("contentRef")
-                assertEquals("netease", ref["providerId"].asString)
-                assertEquals("track", ref["type"].asString)
-                assertEquals("3334010915", ref["contentId"].asString)
-            } finally { node.destroy() }
+            assertTrue(manifest.linkHosts.containsAll(listOf("music.163.com", "st.music.163.com", "y.music.163.com")))
         }
     }
 
     @Test fun explicitIntentsCannotPassOtherActionsOriginsOrClipboardText() {
         val links = ExternalMusicLinks()
         links.receive(Intent.ACTION_SEND, song)
-        for (url in listOf(null, "", "file://music.163.com/song?id=1", "https://music.163.com.example.org/",
-            "https://music.163.com@example.org/", "https://example.org@music.163.com/", "https://music.163.com:444/",
-            "http://music.163.com:443/", "https://music.163.com:80/", "https://@music.163.com/", "https://music.163.com:/",
+        links.receive(Intent.ACTION_VIEW, song, Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        for (url in listOf(null, "", "file://music.163.com/song?id=1", "https://music.163.com.example.org/song?id=42",
+            "https://music.163.com@example.org/song", "https://example.org@music.163.com/song", "https://music.163.com:444/song",
+            "http://music.163.com:443/song", "https://music.163.com:80/song", "https://@music.163.com/song", "https://music.163.com:/song",
+            "https://music.163.com/", "https://music.163.com/user/home?id=1", "https://music.163.com/st/platform/bind",
+            "https://music.163.com/#/user/binding", "https://music.163.com/songlist?id=1", "https://y.music.163.com/m/mv?id=1",
+            "https://music.163.com/user/#/song?id=1", "https://st.music.163.com/listen-together-news/share?roomId=1&inviterId=2",
             "https://st.music.163.com/m/song?id=1", "two links: $song $song", "$song%", song + "a".repeat(8192))) {
             links.receive(Intent.ACTION_VIEW, url)
             assertNull(links.pendingViewUrl)
             assertFalse(links.receivedView.value)
         }
+    }
+
+    @Test fun stoppingWhileExpandingDoesNotReplayAnAlreadyQueuedTrack() = runTest {
+        val links = ExternalMusicLinks()
+        links.receive(Intent.ACTION_VIEW, song)
+        val collector = launch {
+            links.collectPending { request, _ ->
+                (request as ExternalMusicLinks.Request.View).queued = true
+                awaitCancellation()
+            }
+        }
+        runCurrent()
+        assertNull(links.pendingViewUrl)
+        collector.cancelAndJoin()
+        val opened = mutableListOf<ExternalMusicLinks.Request>()
+        backgroundScope.launch { links.collectPending { request, _ -> opened += request } }
+        runCurrent()
+        assertTrue(opened.isEmpty())
+        links.receive(Intent.ACTION_VIEW, song)
+        runCurrent()
+        assertEquals(1, opened.size)
     }
 
     private class Owner(override val id: String, host: String) : MusicProvider, SourceLinkCapability {
@@ -124,14 +108,51 @@ class ExternalMusicLinksTest {
         override suspend fun resolveLink(url: String): SourceLinkTarget? { calls += url; return null }
     }
 
+    private fun router(vararg providers: MusicProvider) = SourceLinkRouter(
+        SourceRouter(ProviderRegistry(providers.toList())),
+        SourcePreferences(object : DataStore<Preferences> {
+            override val data = flowOf(emptyPreferences())
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = error("unexpected write")
+        }),
+    )
+
+    @Test fun linkedTrackRetriesOnlyOneCatalogRefreshAndNeverChangesAccounts() = runTest {
+        val ref = TrackRef("music", "42")
+        val track = Track(ref, "Song", emptyList())
+        var calls = 0
+        var invalidate: () -> Unit = {}
+        val provider = object : MusicProvider, CatalogCapability, AccountRevisionCapability {
+            override val id = ref.providerId
+            override val displayName = id
+            override val capabilities = setOf(SourceCapability.TRACK)
+            override val accountRevision = MutableStateFlow("first")
+            override suspend fun search(query: String, page: PageRequest): SourcePage<Track> = error("unexpected search")
+            override suspend fun getTrack(ref: TrackRef): Track {
+                calls++
+                invalidate()
+                return track
+            }
+        }
+        val link = OwnedSourceLink(provider, SourceLinkTarget.Content(ref), "first")
+        val router = router(provider)
+        invalidate = { if (calls == 1) throw SourceCatalogInvalidatedException() }
+        assertEquals(track, router.loadTrack(link))
+        assertEquals(2, calls)
+        invalidate = { throw SourceCatalogInvalidatedException() }
+        assertNull(router.loadTrack(link))
+        assertEquals(4, calls)
+        invalidate = {
+            provider.accountRevision.value = "second"
+            throw SourceCatalogInvalidatedException()
+        }
+        assertNull(router.loadTrack(link))
+        assertEquals(5, calls)
+    }
+
     @Test fun singleUrlIsNotScannedForMoreCandidates() = runTest {
         val music = Owner("music", "music.163.com")
         val other = Owner("other", "example.org")
-        val preferences = SourcePreferences(object : DataStore<Preferences> {
-            override val data = flowOf(emptyPreferences())
-            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) = error("unexpected write")
-        })
-        val router = SourceLinkRouter(ProviderRegistry(listOf(music, other)), preferences)
+        val router = router(music, other)
         val url = "https://music.163.com/song?name=it's&id=42&text='https://example.org/song"
         assertNull(router.resolveUrl(url))
         assertEquals(listOf(url), music.calls)

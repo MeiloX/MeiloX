@@ -1,11 +1,13 @@
 package com.ljyh.mei.source.core
 
 import com.ljyh.mei.source.api.*
+import com.ljyh.mei.source.script.SourceCatalogInvalidatedException
 import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 class OwnedSourceLink internal constructor(internal val owner: MusicProvider, val target: SourceLinkTarget, internal val accountRevision: String?) {
     val providerId get() = owner.id
@@ -14,7 +16,9 @@ class OwnedSourceLink internal constructor(internal val owner: MusicProvider, va
 
 /** Only a matching declared owner receives the URL, never the rest of a private clipboard. */
 @Singleton
-class SourceLinkRouter @Inject constructor(private val registry: ProviderRegistry, private val preferences: SourcePreferences) {
+class SourceLinkRouter @Inject constructor(private val sources: SourceRouter, private val preferences: SourcePreferences) {
+    private val registry get() = sources.registry
+
     suspend fun resolve(text: String): OwnedSourceLink? = sourceLinkUrls(text).firstNotNullOfOrNull { resolveUrl(it) }
 
     /** Route one URL as-is. Only clipboard text needs candidate extraction. */
@@ -36,6 +40,24 @@ class SourceLinkRouter @Inject constructor(private val registry: ProviderRegistr
 
     suspend fun isCurrent(link: OwnedSourceLink): Boolean = registry.provider(link.providerId) === link.owner &&
         (link.owner as? AccountRevisionCapability)?.accountRevision?.first() == link.accountRevision
+
+    internal suspend fun loadTrack(link: OwnedSourceLink): Track? {
+        val ref = (link.target as? SourceLinkTarget.Content)?.ref as? TrackRef ?: return null
+        if (ref.providerId != link.providerId || !isCurrent(link)) return null
+        val track = try {
+            sources.getTrack(ref)
+        } catch (changed: SourceCatalogInvalidatedException) {
+            withContext(changed.retryContext) {
+                if (!isCurrent(link)) return@withContext null
+                try {
+                    sources.getTrack(ref)
+                } catch (_: SourceCatalogInvalidatedException) {
+                    null
+                }
+            }
+        }
+        return track?.takeIf { isCurrent(link) }
+    }
 }
 
 internal fun sourceLinkUrls(text: String): List<String> = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)

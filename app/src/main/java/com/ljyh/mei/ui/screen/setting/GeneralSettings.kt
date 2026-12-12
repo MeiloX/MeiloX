@@ -1,10 +1,13 @@
 package com.ljyh.mei.ui.screen.setting
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
@@ -90,7 +93,12 @@ fun GeneralSettings() {
             }
         }
         item {
-            SettingsGroup(stringResource(R.string.general_clipboard)) {
+            SettingsGroup(stringResource(R.string.general_music_links)) {
+                GlasmioListRow(
+                    title = stringResource(R.string.general_open_links_by_default),
+                    systemName = "link",
+                    onClick = { openLinkSettings(context) },
+                )
                 GeneralToggle(R.string.general_recognize_clipboard, R.string.general_recognize_clipboard_description, "document.on.clipboard", recognizeClipboard, setRecognizeClipboard)
             }
         }
@@ -154,6 +162,14 @@ fun GeneralSettings() {
             }
         },
     )
+}
+
+private fun openLinkSettings(context: Context) {
+    val app = Uri.fromParts("package", context.packageName, null)
+    for (action in listOf(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Settings.ACTION_APPLICATION_DETAILS_SETTINGS)) {
+        if (runCatching { context.startActivity(Intent(action, app)) }.isSuccess) return
+    }
+    Toast.makeText(context, R.string.general_link_settings_unavailable, Toast.LENGTH_SHORT).show()
 }
 
 @Composable
