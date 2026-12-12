@@ -1958,6 +1958,22 @@ class MusicService : MediaLibraryService(),
             pauseFailedPlayback("播放源暂时不可用，请稍后重试")
             return
         }
+        val origin = player.currentMetadata?.trackRef ?: player.currentMediaItem?.mediaId?.let { TrackRefCodec.decode(it) }
+        if (origin != null) {
+            val message = when (playbackAccountFailure(error.cause, origin)) {
+                SourceErrorCode.AUTH_REQUIRED -> R.string.source_playback_login_required
+                SourceErrorCode.AUTH_EXPIRED -> R.string.source_playback_login_expired
+                SourceErrorCode.VERIFICATION_REQUIRED -> R.string.source_playback_verification_required
+                SourceErrorCode.PLAYBACK_RESTRICTED -> R.string.source_playback_restricted
+                else -> null
+            }
+            if (message != null) {
+                val source = sourceRouter.registry.provider(origin.providerId)?.displayName ?: origin.providerId
+                playbackFailures.reset()
+                pauseFailedPlayback(context.getString(message, source))
+                return
+            }
+        }
         if (stalled) {
             if (!scheduleSourceRecovery(preserveCache = true)) {
                 pauseFailedPlayback("播放暂时卡住，请重试")

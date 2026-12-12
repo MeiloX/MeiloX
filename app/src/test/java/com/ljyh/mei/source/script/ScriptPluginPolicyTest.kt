@@ -38,6 +38,17 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 
 class ScriptPluginPolicyTest {
+    @Test fun onlyAnExplicitFullTrackRestrictionChangesPlaybackFailureHandling() {
+        val error = JsonParser.parseString("""{"error":"UNAVAILABLE","reason":"PLAYBACK_RESTRICTED"}""").asJsonObject
+        assertEquals(SourceErrorCode.PLAYBACK_RESTRICTED, scriptErrorCode("playback.resolve", error))
+        assertEquals(SourceErrorCode.UNAVAILABLE, scriptErrorCode("playlist.get", error))
+        error.addProperty("error", "AUTH_EXPIRED")
+        assertEquals(SourceErrorCode.AUTH_EXPIRED, scriptErrorCode("playback.resolve", error))
+        error.remove("reason")
+        error.addProperty("error", "UNAVAILABLE")
+        assertEquals(SourceErrorCode.UNAVAILABLE, scriptErrorCode("playback.resolve", error))
+    }
+
     @Test fun lxCatalogUsesTheMatchedPlatformsIdsAndRejectsAmbiguousRecordings() = runTest {
         val origin = Track(TrackRef("netease", "42"), "Song", listOf(SourceArtist("Artist")), SourceAlbum("Album"), 180_000)
         fun row(json: String) = JsonParser.parseString(json).asJsonObject
@@ -514,6 +525,27 @@ class ScriptPluginPolicyTest {
         cache.release(nextAccount)
         try { cache.account(nextAccount); fail("Released scopes must not serve account or catalog data") }
         catch (_: CancellationException) { }
+    }
+
+    @Test fun guestAccountQueriesKeepPublicAlbumReadsAliveUntilTheAccountChanges() {
+        val cache = SourceCatalogCache()
+        val owner = cache.bind("source", "1", null)
+        cache.putAccount(owner, null)
+        val generation = cache.generation(owner)
+        repeat(3) {
+            assertNull(cache.clearAccountAfterFailure(owner, expired = false, locallyAuthenticated = null))
+            assertEquals(generation, cache.generation(owner))
+        }
+        cache.putAccount(owner, SourceAccount(SourceAccountRef(ProviderInstanceId("source"), ProviderAccountId("user")), "User"))
+        assertEquals(generation + 1, cache.clearAccountAfterFailure(owner, expired = false, locallyAuthenticated = null))
+        assertEquals(true to null, cache.account(owner))
+        assertEquals(generation + 2, cache.clearAccountAfterFailure(owner, expired = true, locallyAuthenticated = null))
+        assertEquals(generation + 3, cache.clearAccountAfterFailure(owner, expired = false, locallyAuthenticated = true))
+        assertNull(cache.clearAccountAfterFailure(owner, expired = false, locallyAuthenticated = false))
+        cache.release(owner)
+        assertThrows(CancellationException::class.java) {
+            cache.clearAccountAfterFailure(owner, expired = false, locallyAuthenticated = null)
+        }
     }
 
     @Test fun catalogMutationsRetireInterleavedIndexesOnSuccessAndFailureWithoutLosingAccountOrTrackReuse() {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -1005,17 +1006,16 @@ internal class ScriptMusicProvider(
             ensureCurrent()
             network.reportMissingDomain(error)
             if (error.code == SourceErrorCode.AUTH_REQUIRED || error.code == SourceErrorCode.AUTH_EXPIRED) {
-                catalog.ensureOwner(owner.owner) {
+                val read = currentCoroutineContext()[CatalogRead]?.takeIf { it.provider === this }
+                val generation = catalog.clearAccountAfterFailure(
+                    owner.owner, expired = error.code == SourceErrorCode.AUTH_EXPIRED,
+                    locallyAuthenticated = localSession?.value?.authenticated,
+                ) {
                     ensureCurrent()
                     if (catalogOwner !== owner.owner) throw CancellationException("Source account changed")
+                    read?.let(::ensureCatalog)
                 }
-                val guestRead = error.code == SourceErrorCode.AUTH_REQUIRED &&
-                    localSession?.value?.authenticated == false && catalog.account(owner.owner).second == null
-                if (!guestRead) {
-                    val read = currentCoroutineContext()[CatalogRead]?.takeIf { it.provider === this }
-                    invalidateCatalog(read)
-                }
-                catalog.putAccount(owner.owner, null, ::ensureCurrent)
+                if (generation != null && read?.owner === owner.owner) read.generation = generation
             }
             throw error
         } catch (_: Exception) {
@@ -1174,6 +1174,14 @@ internal class ScriptMusicProvider(
                 if (segment == 8 || control.getAsJsonObject("parameters")?.size()?.let { it > 0 } == true) invalid()
                 val state = value.get("continuation") ?: invalid()
                 if (state.toString().toByteArray(Charsets.UTF_8).size > 65_536) invalid()
+                if (mutation != null && value.has("retryAfterMs")) {
+                    val waitMs = value.get("retryAfterMs").takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                        ?.asString?.toLongOrNull()?.takeIf { it in 0L..1_000L } ?: invalid()
+                    delay(waitMs)
+                    authorization?.check?.invoke()
+                    ensureCurrent()
+                    catalog.ensureOwner(callOwner)
+                }
                 val token = ByteArray(64).also(java.security.SecureRandom()::nextBytes)
                 parameters = params.deepCopy().apply { add("\$continuation", JsonObject().apply {
                     add("state", state.deepCopy())

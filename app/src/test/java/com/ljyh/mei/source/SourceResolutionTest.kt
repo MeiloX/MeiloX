@@ -2048,16 +2048,19 @@ class SourceResolutionTest {
         assertEquals(0, alternate.calls)
         assertEquals(SourceErrorCode.UNAVAILABLE, resolver.lastAttempts.value.single().error)
     }
-    @Test fun ordinaryUnavailableResourceStillAllowsConfiguredProviderFallback() = runTest {
-        val origin = Provider("original", original)
-        val alternate = Provider("a", track("a"))
-        val result = resolver(listOf(origin, alternate)).resolve(original, "exhigh", originalResolver = {
-            throw SourceException(SourceErrorCode.UNAVAILABLE)
-        })
-
-        assertEquals(listOf("original", "a"), result.attempts.map { it.instanceId.value })
-        assertEquals("a", result.actualAudioProviderId)
-        assertEquals(1, alternate.calls)
+    @Test fun unavailableAndRestrictedTracksStillAllowConfiguredProviderFallback() = runTest {
+        for (code in listOf(SourceErrorCode.UNAVAILABLE, SourceErrorCode.AUTH_REQUIRED,
+            SourceErrorCode.AUTH_EXPIRED, SourceErrorCode.PLAYBACK_RESTRICTED)) {
+            val origin = Provider("original", original)
+            val alternate = Provider("a", track("a"))
+            val result = resolver(listOf(origin, alternate)).resolve(original, "exhigh", originalResolver = {
+                throw SourceException(code)
+            })
+            assertEquals(listOf("original", "a"), result.attempts.map { it.instanceId.value })
+            assertEquals(code, result.attempts.first().error)
+            assertEquals("a", result.actualAudioProviderId)
+            assertEquals(1, alternate.calls)
+        }
     }
 
     @Test fun optInCanResolveAnAlternateRecordingWithinTheOriginalSource() = runTest {

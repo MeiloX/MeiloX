@@ -127,6 +127,16 @@ internal class SourceCatalogCache(private val nowMs: () -> Long = System::curren
         verifiedAccounts[owner] = value
     }
 
+    @Synchronized fun clearAccountAfterFailure(
+        owner: Owner, expired: Boolean, locallyAuthenticated: Boolean?, validate: () -> Unit = {},
+    ): Long? {
+        ensureOwner(owner, validate)
+        val knownGuest = verifiedAccounts[owner] == null &&
+            (locallyAuthenticated == false || locallyAuthenticated == null && verifiedAccounts.containsKey(owner))
+        verifiedAccounts[owner] = null
+        return if (!expired && knownGuest) null else invalidateCatalog(owner)
+    }
+
     @Synchronized fun generation(owner: Owner): Long {
         ensureOwner(owner)
         return owner.generation

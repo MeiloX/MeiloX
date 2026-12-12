@@ -721,6 +721,10 @@
     <string name="source_order_after_original">原音源失败后的顺序</string>
     <string name="source_order_when_enabled">开启自动切换后的顺序</string>
     <string name="source_playback_permission_denied">请在音源设置中检查网络权限后重新播放。</string>
+    <string name="source_playback_login_required">请登录%1$s后播放完整歌曲。</string>
+    <string name="source_playback_login_expired">%1$s 登录已过期，请重新登录。</string>
+    <string name="source_playback_verification_required">请先在%1$s完成账号验证。</string>
+    <string name="source_playback_restricted">当前账号无法在%1$s播放这首歌的完整版。</string>
     <string name="source_allow_alternate_versions">无音源时播放其他版本</string>
     <string name="source_allow_alternate_versions_detail">尝试同一歌手的现场版、不插电版或重制版。</string>
     <string name="source_playing_alternate_version">正在播放其他版本</string>

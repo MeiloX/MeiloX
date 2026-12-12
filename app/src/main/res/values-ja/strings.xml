@@ -716,6 +716,10 @@
   <string name="source_order_after_original">元の音源で再生できないときの順序</string>
   <string name="source_order_when_enabled">自動切り替えをオンにしたときの順序</string>
   <string name="source_playback_permission_denied">音源の設定でネットワーク権限を確認してから、もう一度再生してください。</string>
+  <string name="source_playback_login_required">曲全体を再生するには、%1$s にログインしてください。</string>
+  <string name="source_playback_login_expired">%1$s のログイン期限が切れました。もう一度ログインしてください。</string>
+  <string name="source_playback_verification_required">%1$s でアカウントの認証を完了してください。</string>
+  <string name="source_playback_restricted">現在のアカウントでは、%1$s でこの曲を最後まで再生できません。</string>
   <string name="source_allow_alternate_versions">再生できない曲の別バージョンを再生</string>
   <string name="source_allow_alternate_versions_detail">同じアーティストのライブ版、アコースティック版、リマスター版を探します。</string>
   <string name="source_playing_alternate_version">別バージョンを再生中</string>

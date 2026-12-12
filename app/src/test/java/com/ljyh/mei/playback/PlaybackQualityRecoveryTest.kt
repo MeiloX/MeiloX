@@ -8,6 +8,7 @@ import com.ljyh.mei.source.api.SourceException
 import com.ljyh.mei.source.api.SourceRuntimeUnavailableException
 import com.ljyh.mei.source.api.ProviderInstanceId
 import com.ljyh.mei.source.api.ResolutionAttempt
+import com.ljyh.mei.source.api.TrackRef
 import com.ljyh.mei.source.core.PlaybackResolutionException
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -50,6 +51,27 @@ class PlaybackQualityRecoveryTest {
             PlaybackException.ERROR_CODE_TIMEOUT,
             StuckPlayerException(StuckPlayerException.STUCK_PLAYING_NO_PROGRESS, 10_000),
         ))
+    }
+
+    @Test
+    fun onlyAnAccountFailureOnTheOriginalRecordingPausesTheQueue() {
+        val origin = TrackRef("kugou", "recording")
+        val other = TrackRef("other", "recording")
+        fun failure(first: SourceErrorCode, last: SourceErrorCode): Throwable {
+            val attempts = listOf(
+                ResolutionAttempt(ProviderInstanceId("script:kugou:default"), origin, first),
+                ResolutionAttempt(ProviderInstanceId("other"), other, last),
+            )
+            return SourceNotFoundException("No playable source", PlaybackResolutionException(attempts, SourceException(last)))
+        }
+        for (code in listOf(SourceErrorCode.AUTH_REQUIRED, SourceErrorCode.AUTH_EXPIRED,
+            SourceErrorCode.VERIFICATION_REQUIRED, SourceErrorCode.PLAYBACK_RESTRICTED)) {
+            val blocked = failure(code, SourceErrorCode.UNAVAILABLE)
+            assertEquals(code, playbackAccountFailure(blocked, origin))
+            assertEquals(null, playbackAccountFailure(blocked, origin.copy(trackId = "different")))
+            assertEquals(null, playbackAccountFailure(failure(SourceErrorCode.NOT_FOUND, code), origin))
+        }
+        assertEquals(null, playbackAccountFailure(failure(SourceErrorCode.UNAVAILABLE, SourceErrorCode.UNAVAILABLE), origin))
     }
 
     @Test

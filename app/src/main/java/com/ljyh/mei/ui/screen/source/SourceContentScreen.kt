@@ -281,11 +281,11 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
         }
         finally { savedLoading = false }
     }
+    val collectionNeedsLogin = savedError == SourceErrorCode.AUTH_REQUIRED || savedError == SourceErrorCode.AUTH_EXPIRED
     val toggleCollection: () -> Unit = {
         when {
             saved != null -> viewModel.setSaved(ref, saved != true)
-            savedError == SourceErrorCode.AUTH_REQUIRED || savedError == SourceErrorCode.AUTH_EXPIRED ->
-                Screen.SourceAccount.navigate(nav) { addPath(Uri.encode(ref.providerId)) }
+            collectionNeedsLogin -> Screen.SourceAccount.navigate(nav) { addPath(Uri.encode(ref.providerId)) }
             else -> savedAttempt++
         }
     }
@@ -456,9 +456,14 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
         }
         val showCollectionAction = collections?.canWriteCollections == true && collections.canReadCollections &&
             savedError != SourceErrorCode.UNSUPPORTED
+        val collectionPrompt = when {
+            collectionNeedsLogin -> stringResource(R.string.comment_sign_in)
+            savedError != null -> stringResource(R.string.retry)
+            else -> null
+        }
         val detailMenu = detailMenuItems(
             downloadTitle = stringResource(R.string.album_download_all, count),
-            subscriptionTitle = stringResource(if (ref is PlaylistRef) {
+            subscriptionTitle = collectionPrompt ?: stringResource(if (ref is PlaylistRef) {
                 if (saved == true) R.string.detail_playlist_unsubscribe else R.string.detail_playlist_subscribe
             } else if (saved == true) R.string.album_unsubscribe else R.string.album_subscribe),
             subscribed = saved == true,
@@ -534,7 +539,8 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
             },
             onHeaderAction = toggleCollection,
             headerActionIcon = if (saved == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-            headerActionLabel = if (savedError != null) "重试" else if (saved == true) "取消收藏" else "收藏",
+            headerActionLabel = collectionPrompt ?: stringResource(
+                if (saved == true) R.string.track_action_unfavorite else R.string.track_action_favorite),
             showHeaderAction = showCollectionAction,
             headerActionPending = busy || savedLoading, isSubscribed = saved == true,
             onTrackClick = { metadata, index ->

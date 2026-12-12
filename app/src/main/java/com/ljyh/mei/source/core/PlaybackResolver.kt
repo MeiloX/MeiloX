@@ -200,8 +200,9 @@ class PlaybackResolver(
                 currentCoroutineContext().ensureActive()
                 ensureCurrent(version)
                 val failure = error as? SourceException ?: SourceException(SourceErrorCode.NETWORK)
-                if (!alternate && provider === original &&
-                    (failure.code == SourceErrorCode.UNAVAILABLE || failure.code == SourceErrorCode.NOT_FOUND)) {
+                if (!alternate && provider === original && failure.code in setOf(
+                        SourceErrorCode.UNAVAILABLE, SourceErrorCode.NOT_FOUND, SourceErrorCode.PLAYBACK_RESTRICTED,
+                    )) {
                     originalUnavailable = true
                 }
                 lastFailure = failure
