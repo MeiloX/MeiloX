@@ -709,9 +709,8 @@
     <string name="content_cloud_music_description">網易雲端音樂、上傳與容量</string>
     <string name="content_history">最近播放</string>
     <string name="content_history_description">本機及帳號播放記錄</string>
-    <string name="content_tab_bar">標籤列</string>
-    <string name="content_tab_order_hint">選擇需要作為頂層液態玻璃標籤顯示的可選模組，並調整中間標籤順序。首頁始終在最前，設定始終在最後；搜尋使用獨立玻璃按鈕。</string>
-    <string name="content_tab_order">標籤順序</string>
+    <string name="content_navigation_bar">導覽列</string>
+    <string name="content_tab_order_hint">開啟開關顯示標籤，拖移右側把手調整順序。首頁固定在最前，設定位於可選標籤之後。</string>
     <string name="move_up">上移</string>
     <string name="move_down">下移</string>
     <string name="reorder_drag_handle">拖曳排序</string>
@@ -1005,8 +1004,8 @@
     <string name="appearance_interface">介面</string>
     <string name="appearance_horizontal_safe_area">左右安全區</string>
     <string name="appearance_fixed_bottom_bar">固定底部分頁列</string>
-    <string name="appearance_merge_navigation_search">合併導覽列搜尋</string>
     <string name="appearance_fixed_bottom_bar_description">捲動頁面時，底部分頁列保持展開。</string>
+    <string name="appearance_merge_navigation_search">合併導覽列搜尋</string>
     <string name="appearance_liquid_glass">液態玻璃</string>
     <string name="appearance_liquid_glass_description">使用光線折射和流動玻璃效果，關閉後顯示一般毛玻璃。</string>
     <string name="appearance_glass_hdr_effects">液態玻璃 HDR 效果（實驗性）</string>

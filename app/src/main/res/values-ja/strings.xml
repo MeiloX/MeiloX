@@ -704,9 +704,8 @@
   <string name="content_cloud_music_description">NetEase のクラウドライブラリ、アップロードとクオータ</string>
   <string name="content_history">再生履歴</string>
   <string name="content_history_description">ローカルとアカウントの再生履歴</string>
-  <string name="content_tab_bar">タブバー</string>
-  <string name="content_tab_order_hint">トップレベルのリキッドガラスタブとして表示する任意のモジュールを選択し、中央のタブを並べ替えます。ホームは常に最初、設定は常に最後で、検索は別のガラスコントロールです。</string>
-  <string name="content_tab_order">タブの順序</string>
+  <string name="content_navigation_bar">ナビゲーションバー</string>
+  <string name="content_tab_order_hint">スイッチでタブの表示を切り替え、右側のハンドルをドラッグして並べ替えます。ホームは先頭、設定は任意のタブの後に固定されます。</string>
   <string name="move_up">上に移動</string>
   <string name="move_down">下に移動</string>
   <string name="reorder_drag_handle">ドラッグして並べ替え</string>
@@ -1000,8 +999,8 @@
   <string name="appearance_interface">インターフェース</string>
   <string name="appearance_horizontal_safe_area">左右のセーフエリア</string>
   <string name="appearance_fixed_bottom_bar">タブバーを展開したままにする</string>
-  <string name="appearance_merge_navigation_search">検索をナビゲーションバーに統合</string>
   <string name="appearance_fixed_bottom_bar_description">スクロール中も下部タブを展開したままにします。</string>
+  <string name="appearance_merge_navigation_search">検索をナビゲーションバーに統合</string>
   <string name="appearance_liquid_glass">Liquid Glass</string>
   <string name="appearance_liquid_glass_description">光の屈折と流体ガラスの効果を使用します。オフにするとすりガラスになります。</string>
   <string name="appearance_glass_hdr_effects">Liquid Glass HDR エフェクト (実験的)</string>

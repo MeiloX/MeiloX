@@ -709,9 +709,8 @@
     <string name="content_cloud_music_description">NetEase cloud library, uploads, and quota</string>
     <string name="content_history">Listening History</string>
     <string name="content_history_description">Local and account playback records</string>
-    <string name="content_tab_bar">Tab Bar</string>
-    <string name="content_tab_order_hint">Choose optional modules to show as top-level liquid-glass tabs and reorder the middle tabs. Home stays first and Settings stays last; Search is a separate glass control.</string>
-    <string name="content_tab_order">Tab order</string>
+    <string name="content_navigation_bar">Navigation Bar</string>
+    <string name="content_tab_order_hint">Use the switches to show or hide tabs and drag the handles to reorder them. Home stays first and Settings follows the optional tabs.</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
     <string name="reorder_drag_handle">Drag to reorder</string>
@@ -1005,8 +1004,8 @@
     <string name="appearance_interface">Interface</string>
     <string name="appearance_horizontal_safe_area">Horizontal safe area</string>
     <string name="appearance_fixed_bottom_bar">Keep tab bar expanded</string>
-    <string name="appearance_merge_navigation_search">Merge search into navigation bar</string>
     <string name="appearance_fixed_bottom_bar_description">Keep the bottom tabs expanded while scrolling.</string>
+    <string name="appearance_merge_navigation_search">Merge search into navigation bar</string>
     <string name="appearance_liquid_glass">Liquid Glass</string>
     <string name="appearance_liquid_glass_description">Use light refraction and fluid glass effects. Turn off for frosted glass.</string>
     <string name="appearance_glass_hdr_effects">Liquid Glass HDR effects (Experimental)</string>

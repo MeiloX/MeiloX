@@ -709,9 +709,8 @@
     <string name="content_cloud_music_description">网易云盘、上传与容量</string>
     <string name="content_history">最近播放</string>
     <string name="content_history_description">本机及账号播放记录</string>
-    <string name="content_tab_bar">标签栏</string>
-    <string name="content_tab_order_hint">选择需要作为顶层液态玻璃标签显示的可选模块，并调整中间标签顺序。首页始终在最前，设置始终在最后；搜索使用独立玻璃按钮。</string>
-    <string name="content_tab_order">标签顺序</string>
+    <string name="content_navigation_bar">导航栏</string>
+    <string name="content_tab_order_hint">打开开关显示标签，拖动右侧手柄调整顺序。首页固定在最前，设置固定在可选标签之后。</string>
     <string name="move_up">上移</string>
     <string name="move_down">下移</string>
     <string name="reorder_drag_handle">拖动排序</string>
@@ -1005,8 +1004,8 @@
     <string name="appearance_interface">界面</string>
     <string name="appearance_horizontal_safe_area">左右安全区</string>
     <string name="appearance_fixed_bottom_bar">固定底部标签栏</string>
-    <string name="appearance_merge_navigation_search">合并导航栏搜索</string>
     <string name="appearance_fixed_bottom_bar_description">滚动页面时，底部标签栏保持展开。</string>
+    <string name="appearance_merge_navigation_search">合并导航栏搜索</string>
     <string name="appearance_liquid_glass">液态玻璃</string>
     <string name="appearance_liquid_glass_description">使用光线折射和流动玻璃效果，关闭后显示普通毛玻璃。</string>
     <string name="appearance_glass_hdr_effects">液态玻璃 HDR 效果（实验性）</string>

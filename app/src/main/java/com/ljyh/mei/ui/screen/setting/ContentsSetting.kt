@@ -2,17 +2,18 @@ package com.ljyh.mei.ui.screen.setting
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.ljyh.mei.ui.component.MeiloXSwitch
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import com.ljyh.mei.R
 import com.ljyh.mei.constants.CloudMusicEnabledKey
 import com.ljyh.mei.constants.CloudMusicTabEnabledKey
@@ -29,7 +30,6 @@ import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioReorderableGroup
 import io.github.neoruaa.glasmio.ui.GlasmioListRowText
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
-import io.github.neoruaa.glasmio.icons.SfSymbol
 import com.ljyh.mei.ui.local.LocalNavController
 import com.ljyh.mei.ui.local.LocalPlayerAwareWindowInsets
 import com.ljyh.mei.ui.navigation.ContentFeature
@@ -58,12 +58,14 @@ fun ContentsSetting() {
     val (downloads, setDownloads) = rememberPreference(DownloadsEnabledKey, true)
     val (cloud, setCloud) = rememberPreference(CloudMusicEnabledKey, true)
     val (history, setHistory) = rememberPreference(ListeningHistoryEnabledKey, true)
-    val (findMusicTab, setFindMusicTab) = rememberPreference(FindMusicTabEnabledKey, true)
-    val (libraryTab, setLibraryTab) = rememberPreference(LibraryTabEnabledKey, true)
-    val (podcastsTab, setPodcastsTab) = rememberPreference(PodcastsTabEnabledKey, false)
-    val (downloadsTab, setDownloadsTab) = rememberPreference(DownloadsTabEnabledKey, false)
-    val (cloudTab, setCloudTab) = rememberPreference(CloudMusicTabEnabledKey, false)
-    val (historyTab, setHistoryTab) = rememberPreference(ListeningHistoryTabEnabledKey, false)
+    val tabVisibility = mapOf(
+        Index.FindMusic to rememberPreference(FindMusicTabEnabledKey, true),
+        Index.Library to rememberPreference(LibraryTabEnabledKey, true),
+        Index.Podcasts to rememberPreference(PodcastsTabEnabledKey, false),
+        Index.Downloads to rememberPreference(DownloadsTabEnabledKey, false),
+        Index.Cloud to rememberPreference(CloudMusicTabEnabledKey, false),
+        Index.History to rememberPreference(ListeningHistoryTabEnabledKey, false),
+    )
     val (order, setOrder) = rememberPreference(
         NavigationTabOrderKey,
         Index.DefaultOrder.joinToString(",", transform = Index::name),
@@ -80,22 +82,6 @@ fun ContentsSetting() {
             ContentFeature.Downloads -> setDownloads(value)
             ContentFeature.CloudMusic -> setCloud(value)
             ContentFeature.ListeningHistory -> setHistory(value)
-        }
-    }
-    val tabEnabled: (ContentFeature) -> Boolean = {
-        when (it) {
-            ContentFeature.Podcasts -> podcastsTab
-            ContentFeature.Downloads -> downloadsTab
-            ContentFeature.CloudMusic -> cloudTab
-            ContentFeature.ListeningHistory -> historyTab
-        }
-    }
-    val setTabEnabled: (ContentFeature, Boolean) -> Unit = { feature, value ->
-        when (feature) {
-            ContentFeature.Podcasts -> setPodcastsTab(value)
-            ContentFeature.Downloads -> setDownloadsTab(value)
-            ContentFeature.CloudMusic -> setCloudTab(value)
-            ContentFeature.ListeningHistory -> setHistoryTab(value)
         }
     }
 
@@ -118,52 +104,15 @@ fun ContentsSetting() {
                 }
             }
         }
-        item {
-            SettingsGroup(
-                title = stringResource(R.string.content_tab_bar),
-                footer = stringResource(R.string.content_tab_order_hint),
-            ) {
-                listOf(
-                    Triple(Index.FindMusic, findMusicTab, setFindMusicTab),
-                    Triple(Index.Library, libraryTab, setLibraryTab),
-                ).forEach { (item, enabled, setEnabled) ->
-                    SettingsToggleRow(
-                        title = stringResource(item.labelRes),
-                        symbol = item.symbol.systemName,
-                        checked = enabled,
-                        onCheckedChange = setEnabled,
-                    )
-                }
-                contentFeatureSettings.forEach { setting ->
-                    val moduleEnabled = enabledByFeature.getValue(setting.feature)
-                    val enabled = tabEnabled(setting.feature)
-                    val navigationItem = when (setting.feature) {
-                        ContentFeature.Podcasts -> Index.Podcasts
-                        ContentFeature.Downloads -> Index.Downloads
-                        ContentFeature.CloudMusic -> Index.Cloud
-                        ContentFeature.ListeningHistory -> Index.History
-                    }
-                    SettingsToggleRow(
-                        title = stringResource(setting.titleRes),
-                        symbol = navigationItem.symbol.systemName,
-                        checked = enabled && moduleEnabled,
-                        onCheckedChange = { setTabEnabled(setting.feature, it) },
-                        enabled = moduleEnabled,
-                    )
-                }
-            }
-        }
         val currentOrder = order.split(',')
             .mapNotNull { name -> Index.entries.firstOrNull { it.name == name } }
             .distinct()
             .toMutableList()
             .apply { Index.entries.forEach { if (it !in this) add(it) } }
-        val reorderable = currentOrder.filter {
-            it != Index.Home && it != Index.Settings && it != Index.Search
-        }
+        val reorderable = currentOrder.filter { it in tabVisibility }
         item {
             Column {
-                GlasmioSectionTitle(stringResource(R.string.content_tab_order))
+                GlasmioSectionTitle(stringResource(R.string.content_navigation_bar))
                 SettingsReorderableRows {
                     GlasmioReorderableGroup(
                         items = reorderable,
@@ -178,15 +127,25 @@ fun ContentsSetting() {
                         moveUpLabel = stringResource(R.string.move_up),
                         moveDownLabel = stringResource(R.string.move_down),
                     ) { item ->
+                        val title = stringResource(item.labelRes)
+                        val visible = tabVisibility.getValue(item)
+                        val enabled = item.requiredFeature?.let(enabledByFeature::getValue) ?: true
                         Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
                             SettingsOptionIcon(item.symbol.systemName)
                         }
                         GlasmioListRowText(
-                            text = stringResource(item.labelRes),
-                            modifier = Modifier.weight(1f).padding(start = 16.dp),
+                            text = title,
+                            modifier = Modifier.weight(1f).padding(start = 16.dp, end = 12.dp),
+                        )
+                        MeiloXSwitch(
+                            checked = enabled && visible.value,
+                            onCheckedChange = { visible.value = it },
+                            enabled = enabled,
+                            modifier = Modifier.semantics { contentDescription = title },
                         )
                     }
                 }
+                GlasmioGroupedTableFooter(stringResource(R.string.content_tab_order_hint))
             }
         }
     }
