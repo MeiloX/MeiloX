@@ -208,6 +208,8 @@ import com.ljyh.mei.constants.MiniPlayerInlineVerticalTravel
 import com.ljyh.mei.constants.DefaultBottomFloatingContentExtraSpacing
 import com.ljyh.mei.constants.MaxBottomFloatingContentExtraSpacing
 import com.ljyh.mei.constants.GlassHdrEffectsKey
+import com.ljyh.mei.constants.GlassDiffusionKey
+import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
 import com.ljyh.mei.constants.LegacyApiCompatibilityNoticeShownKey
 import com.ljyh.mei.constants.LiquidGlassEnabledKey
 import com.ljyh.mei.constants.PredictiveBackAnimationEnabledKey
@@ -709,7 +711,10 @@ class MainActivity : ComponentActivity() {
                     com.ljyh.mei.ui.local.LocalAppPreferences provides navigationPreferences,
                     LocalGlassBackdrop provides glassBackdrop,
                     LocalGlassColors provides glassColors,
-                    LocalGlassAppearance provides GlassAppearance(liquidGlassEnabled, reduceTransparency),
+                    LocalGlassAppearance provides GlassAppearance(
+                        liquidGlassEnabled, reduceTransparency,
+                        glassDiffusion = navigationPreferences?.get(GlassDiffusionKey) ?: DefaultGlassDiffusion,
+                    ),
                     LocalBlurBackdrop provides bottomControlsBackdrop,
                     LocalAccentSeedColor provides accentSeedColor,
                     LocalPageAppearance provides registerPageAppearance,

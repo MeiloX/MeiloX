@@ -196,7 +196,7 @@ internal fun <T> SettingsChoice(
 )
 
 @Composable
-private fun SettingsEntry(
+internal fun SettingsEntry(
     title: String,
     systemName: String,
     showTopSeparator: Boolean = true,

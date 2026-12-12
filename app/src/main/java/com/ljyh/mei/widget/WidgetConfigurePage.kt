@@ -27,6 +27,7 @@ import com.ljyh.mei.constants.AppAppearance
 import com.ljyh.mei.constants.AppAppearanceKey
 import com.ljyh.mei.constants.DefaultAccentColorArgb
 import com.ljyh.mei.constants.HorizontalSafeAreaEnabledKey
+import com.ljyh.mei.constants.GlassDiffusionKey
 import com.ljyh.mei.constants.LiquidGlassEnabledKey
 import com.ljyh.mei.constants.ReduceTransparencyKey
 import com.ljyh.mei.constants.ThemeColorMode
@@ -34,6 +35,7 @@ import com.ljyh.mei.constants.ThemeColorModeKey
 import com.ljyh.mei.ui.theme.MusicTheme
 import com.ljyh.mei.utils.rememberEnumPreference
 import com.ljyh.mei.utils.rememberPreference
+import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.IosPageHorizontalPadding
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
@@ -71,6 +73,7 @@ internal fun ComponentActivity.WidgetConfigurePage(
         ThemeColorMode.Artwork -> if (accentArgb == DefaultAccentColorArgb) defaultAccent else Color(accentArgb.toInt())
         ThemeColorMode.Custom -> Color(accentArgb.toInt())
     }
+    val diffusion by rememberPreference(GlassDiffusionKey, DefaultGlassDiffusion)
     val liquidGlass by rememberPreference(LiquidGlassEnabledKey, true)
     val reduceTransparency by rememberPreference(ReduceTransparencyKey, false)
     val horizontalSafeArea by rememberPreference(HorizontalSafeAreaEnabledKey, true)
@@ -86,6 +89,7 @@ internal fun ComponentActivity.WidgetConfigurePage(
 
     CompositionLocalProvider(
         LocalGlassAppearance provides GlassAppearance(
+            glassDiffusion = diffusion,
             liquidGlassEnabled = supportsShaders && liquidGlass,
             reduceTransparency = !supportsShaders || reduceTransparency,
         ),

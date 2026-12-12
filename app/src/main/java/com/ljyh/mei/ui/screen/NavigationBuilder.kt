@@ -34,6 +34,7 @@ import com.ljyh.mei.ui.screen.main.library.LibraryScreen
 import com.ljyh.mei.ui.screen.playlist.EveryDay
 import com.ljyh.mei.ui.screen.search.SearchResultScreen
 import com.ljyh.mei.ui.screen.setting.AppearanceSettings
+import com.ljyh.mei.ui.screen.setting.LiquidGlassSettings
 import com.ljyh.mei.ui.screen.artist.ArtistInfoScreen
 import com.ljyh.mei.ui.screen.main.findmusic.FindMusicScreen
 import com.ljyh.mei.ui.screen.setting.ContentsSetting
@@ -238,6 +239,9 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable(Screen.AppearanceSettings.route) {
         AppearanceSettings()
+    }
+    composable(Screen.LiquidGlassSettings.route) {
+        LiquidGlassSettings()
     }
 
     composable(Screen.GeneralSettings.route) {
@@ -535,6 +539,7 @@ fun navigationEntry(
         path == Screen.Test.route -> Test()
         path == Screen.Setting.route -> SettingScreen()
         path == Screen.AppearanceSettings.route -> AppearanceSettings()
+        path == Screen.LiquidGlassSettings.route -> LiquidGlassSettings()
         path == Screen.GeneralSettings.route -> GeneralSettings()
         path == Screen.LocalMcpSettings.route -> LocalMcpSettings()
         path == Screen.LyricsSettings.route -> LyricsSettings()
