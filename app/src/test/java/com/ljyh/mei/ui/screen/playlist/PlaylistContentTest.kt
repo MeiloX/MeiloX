@@ -1011,6 +1011,25 @@ class PlaylistContentTest {
             assertEquals(130, cache.entries.size)
             current.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
 
+            current = model()
+            val request = SourceContentRequest.Detail(ref)
+            current.open(request)
+            val restored = current.state.first { !it.loading && it.error != null }
+            assertEquals(SourceErrorCode.NETWORK, restored.error)
+            val visible = restored.items.filterIsInstance<SourceItem.TrackItem>().map { it.track }
+            assertEquals(provider.tracks.take(130), visible)
+            for (index in listOf(0, visible.lastIndex)) {
+                val queue = current.pagedQueue(request, visible, index, restored.title) as SourceContentQueue
+                try {
+                    assertEquals(index, queue.startIndex)
+                    assertEquals(visible, queue.loadedTracks())
+                    assertEquals(PageRequest(offset = visible.size), queue.nextPageRequest())
+                } finally {
+                    queue.release()
+                }
+            }
+            current.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+
             provider.failingTrackId = null
             provider.batchRequests.clear()
             current = model()

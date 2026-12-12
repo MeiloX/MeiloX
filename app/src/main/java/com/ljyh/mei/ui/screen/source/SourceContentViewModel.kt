@@ -1020,8 +1020,9 @@ class SourceContentViewModel internal constructor(
             }
             val reloadDetail = reload || displayed.error != null
             val snapshot = detailSnapshot(ref, displayed)
+            val limit = pageSize.coerceIn(1, MAX_PAGE_SIZE)
             val refreshedPage = if (reload && ref is PlaylistRef)
-                router.playlistTracks(ref, PageRequest(limit = pageSize.coerceIn(1, MAX_PAGE_SIZE), refresh = true)) else null
+                router.playlistTracks(ref, PageRequest(limit = limit, refresh = true)) else null
             val detail = if (reloadDetail) when (ref) {
                 is PlaylistRef -> SourceItem.PlaylistItem(router.playlist(ref))
                 is AlbumRef -> SourceItem.AlbumItem(router.album(ref))
@@ -1075,10 +1076,15 @@ class SourceContentViewModel internal constructor(
             if (canonicalIds != null && prefix.map(Track::ref) != canonicalIds.take(prefix.size)) {
                 throw SourceException(SourceErrorCode.INVALID_RESPONSE)
             }
-            publishProgress(prefix, nextPage = PageRequest(displayed.nextOffset, pageSize.coerceIn(1, MAX_PAGE_SIZE), displayed.nextCursor))
+            val nextPage = if (!reloadDetail && prefix.size == initialTracks.size) {
+                PageRequest(displayed.nextOffset, limit, displayed.nextCursor)
+            } else {
+                PageRequest(prefix.size, limit, refreshedPage?.nextCursor)
+            }
+            publishProgress(prefix, nextPage = nextPage)
             val tracks = if (canHydrateIds && canonicalIds != null) {
                 val loaded = prefix.toMutableList()
-                canonicalIds.drop(prefix.size).chunked(pageSize.coerceIn(1, MAX_PAGE_SIZE)).chunked(3).forEach { batches ->
+                canonicalIds.drop(prefix.size).chunked(limit).chunked(3).forEach { batches ->
                     coroutineScope {
                         val pending = batches.map { refs -> async {
                             try {
@@ -1101,9 +1107,8 @@ class SourceContentViewModel internal constructor(
                 ?: throw SourceException(SourceErrorCode.INVALID_RESPONSE)) else {
                 val queue = SourceContentQueue(router, ref, displayed.title, initialTracks,
                     hasMore = refreshedPage?.hasMore ?: (reloadDetail || displayed.hasMore),
-                    nextCursor = refreshedPage?.nextCursor ?: if (reloadDetail) null else displayed.nextCursor,
-                    nextOffset = refreshedPage?.items?.size ?: if (reloadDetail) 0 else displayed.nextOffset,
-                    pageSize = pageSize.coerceIn(1, MAX_PAGE_SIZE), knownTotalCount = total, account = base.account,
+                    nextCursor = nextPage.cursor, nextOffset = nextPage.offset,
+                    pageSize = limit, knownTotalCount = total, account = base.account,
                     initialAccountRevision = displayed.accountRevision, mediaItemFactory = { null })
                 try {
                     while (queue.hasNextPage()) {
