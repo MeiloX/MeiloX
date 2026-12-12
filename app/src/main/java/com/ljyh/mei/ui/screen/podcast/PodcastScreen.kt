@@ -358,7 +358,7 @@ private fun PodcastSection(
     onClick: (Podcast) -> Unit,
 ) {
     val colors = LocalGlassColors.current
-    val isLandscape = rememberDeviceInfo().isLandscape
+    val isLandscape = rememberDeviceInfo().usesWideLayout
     val cardSize = homePlaylistCardSize(isLandscape)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(

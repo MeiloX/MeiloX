@@ -285,7 +285,7 @@ fun SourceFeedScreen(
         val discoverColumns = if (device.isTablet) ((maxWidth - 20.dp) / 176.dp).toInt().coerceAtLeast(1) else 2
         val refreshing = state.providerId == selectedId && state.refreshing
         val showHomeShimmer = kind == FeedKind.HOME && (state.providerId != selectedId || state.loading && state.sections.isEmpty())
-        val showsLargeTitle = !device.isLandscape
+        val showsLargeTitle = !device.usesWideLayout
         val collapseState = rememberMeiloXTitleCollapseState(listState, showsLargeTitle)
         val scrollEdgeState = rememberGlasmioHeaderScrollEdgeState(listState)
         val collapseProvider = remember(collapseState) { { collapseState.value } }
@@ -402,7 +402,7 @@ internal fun SourceFeedSectionContent(
     availableWidth: Dp = Dp.Unspecified,
 ) {
     val device = rememberDeviceInfo()
-    val landscape = device.isLandscape
+    val landscape = device.usesWideLayout
     val spacing = homeCardSpacing(landscape)
     val tracks = remember(section.items) { section.items.filterIsInstance<SourceItem.TrackItem>().map { it.track } }
     Column(Modifier.fillMaxWidth()) {
@@ -750,7 +750,7 @@ fun SourceLibraryScreen(
     }
     val bottom = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
     val choices = remember(providers) { libraryProviders(providers) }
-    val landscape = rememberDeviceInfo().isLandscape
+    val landscape = rememberDeviceInfo().usesWideLayout
     val collectionHorizontalPadding = if (landscape) 32.dp else 16.dp
     val collectionRowPadding = if (landscape) 0.dp else 4.dp
     val colors = LocalGlassColors.current

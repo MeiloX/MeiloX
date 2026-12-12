@@ -245,7 +245,7 @@ fun LibraryMobileLayout(
     val navController = LocalNavController.current
     val playerConnection = LocalPlayerConnection.current
     val focusManager = LocalFocusManager.current
-    val isLandscape = rememberDeviceInfo().isLandscape
+    val isLandscape = rememberDeviceInfo().usesWideLayout
     val landscapeSongs = isLandscape && selectedPage == LibraryPage.Songs
     val catalogRows = selectedPage == LibraryPage.Songs || selectedPage == LibraryPage.Playlists
     val playerViewModel: PlayerViewModel = hiltViewModel()
@@ -722,13 +722,13 @@ private fun LibrarySongRow(
     showDivider: Boolean = true,
 ) {
     LandscapeMediaRow(
-        modifier = Modifier.padding(horizontal = if (rememberDeviceInfo().isLandscape) 0.dp else 4.dp),
+        modifier = Modifier.padding(horizontal = if (rememberDeviceInfo().usesWideLayout) 0.dp else 4.dp),
         image = song.coverUrl,
         title = song.title,
         trackRef = song.trackRef,
         hasAlternateVersion = song.hasAlternateVersion,
         artist = song.artists.joinToString(" / ") { it.name },
-        detail = if (rememberDeviceInfo().isLandscape) formatDuration(song.duration) else "",
+        detail = if (rememberDeviceInfo().usesWideLayout) formatDuration(song.duration) else "",
         onClick = onClick,
         album = song.album.title,
         favorite = true,

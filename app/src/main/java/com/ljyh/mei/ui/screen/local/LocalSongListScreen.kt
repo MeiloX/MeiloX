@@ -167,7 +167,7 @@ fun LocalSongListScreen(
             bottomPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding(),
             background = { coverUrl?.let { PlaylistBackground(coverUrl = it) } },
         ) { padding ->
-            if (device.isTablet && device.isLandscape) {
+            if (device.usesTabletLayout) {
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(0.4f).align(Alignment.CenterVertically).padding(top = padding.calculateTopPadding())) {
                         LocalSongListHeader(
@@ -225,10 +225,10 @@ fun LocalSongListScreen(
                     },
                     onMoreClick = { track, anchor -> actionTrack = track; actionAnchor = anchor },
                     menuAnchorState = trackMenuAnchor,
-                    flatDetailStyle = device.isPortrait,
+                    flatDetailStyle = !device.usesWideLayout,
                     contentPadding = PaddingValues(
-                        start = if (device.isPortrait) 20.dp else 24.dp,
-                        end = if (device.isPortrait) 20.dp else 24.dp,
+                        start = if (device.usesWideLayout) 24.dp else 20.dp,
+                        end = if (device.usesWideLayout) 24.dp else 20.dp,
                         top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding(),
                     ),
                 )

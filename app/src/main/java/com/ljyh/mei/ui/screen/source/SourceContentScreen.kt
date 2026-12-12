@@ -705,7 +705,7 @@ private fun SourceArtistDetail(
     val artist = (state.detail as? SourceItem.ArtistItem)?.artist
     val subtitle = remember(artist) { artist?.alternateNames.orEmpty().map(String::trim)
         .filter { it.isNotEmpty() && !it.equals(state.title, true) }.distinct().joinToString(" · ") }
-    val landscape = rememberDeviceInfo().isLandscape
+    val landscape = rememberDeviceInfo().usesWideLayout
     val scroll = rememberLazyListState()
     var popularHeightPx by remember(ref) { mutableStateOf(0) }
     val latestArtworkHeight = with(LocalDensity.current) { popularHeightPx.toDp() }.takeIf { it > 0.dp }
@@ -872,7 +872,7 @@ fun SourceArtistCatalogScreen(ref: ArtistRef, albums: Boolean, viewModel: Source
     val state by viewModel.state.collectAsState()
     val contentRevision by viewModel.contentRevision.collectAsState()
     val nav = LocalNavController.current
-    val landscape = rememberDeviceInfo().isLandscape
+    val landscape = rememberDeviceInfo().usesWideLayout
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     var query by rememberSaveable(ref, albums, stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue()) }
     var searchActive by remember(ref, albums) { mutableStateOf(false) }

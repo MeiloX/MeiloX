@@ -27,6 +27,7 @@ import com.ljyh.mei.data.network.Resource
 import com.ljyh.mei.playback.PlayerConnection
 import com.ljyh.mei.playback.nextPlaybackMediaItemIndex
 import com.ljyh.mei.ui.component.player.PlayerViewModel
+import com.ljyh.mei.ui.component.player.component.applemusic.AppleMusicPlayerPage
 import com.ljyh.mei.ui.component.utils.LifecycleStartedEffect
 import com.ljyh.mei.ui.model.LyricData
 import com.ljyh.mei.utils.lyric.createDefaultLyricData
@@ -39,9 +40,28 @@ import timber.log.Timber
 class PlayerStateContainer(
     val playerViewModel: PlayerViewModel,
     val playerConnection: PlayerConnection,
-    internal val landscapeDetailVisible: MutableState<Boolean>,
-    internal val landscapeQueueSelected: MutableState<Boolean>,
+    private val detailVisibilityOverride: MutableState<Boolean?>,
+    internal val queueSelected: MutableState<Boolean>,
 ) {
+    internal var tabletDetailVisible: Boolean
+        get() = detailVisibilityOverride.value ?: true
+        set(visible) { detailVisibilityOverride.value = visible }
+
+    internal var phonePage: AppleMusicPlayerPage
+        get() = when {
+            detailVisibilityOverride.value != true -> AppleMusicPlayerPage.Artwork
+            queueSelected.value -> AppleMusicPlayerPage.Queue
+            else -> AppleMusicPlayerPage.Lyrics
+        }
+        set(page) {
+            if (page == AppleMusicPlayerPage.Artwork) {
+                detailVisibilityOverride.value = null
+            } else {
+                queueSelected.value = page == AppleMusicPlayerPage.Queue
+                detailVisibilityOverride.value = true
+            }
+        }
+
     var sliderPosition by mutableFloatStateOf(playerConnection.player.currentPosition.coerceAtLeast(0L).toFloat())
         internal set
 
@@ -135,14 +155,14 @@ fun rememberPlayerStateContainer(
     playerConnection: PlayerConnection,
     progressUpdatesEnabled: Boolean = true,
 ): PlayerStateContainer {
-    val landscapeDetailVisible = rememberSaveable { mutableStateOf(true) }
-    val landscapeQueueSelected = rememberSaveable { mutableStateOf(false) }
+    val detailVisibilityOverride = rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val queueSelected = rememberSaveable { mutableStateOf(false) }
     val container = remember(playerConnection) {
         PlayerStateContainer(
             playerViewModel = playerViewModel,
             playerConnection = playerConnection,
-            landscapeDetailVisible = landscapeDetailVisible,
-            landscapeQueueSelected = landscapeQueueSelected,
+            detailVisibilityOverride = detailVisibilityOverride,
+            queueSelected = queueSelected,
         )
     }
 

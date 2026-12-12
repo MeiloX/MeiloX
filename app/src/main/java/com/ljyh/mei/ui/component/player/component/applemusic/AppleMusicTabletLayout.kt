@@ -69,6 +69,7 @@ import com.ljyh.mei.ui.component.player.component.PlayerProgressSection
 import com.ljyh.mei.ui.component.player.overlay.PlayerOverlayHandler
 import com.ljyh.mei.ui.component.player.state.PlayerStateContainer
 import com.ljyh.mei.ui.component.sheet.LocalPlayerSheet
+import com.ljyh.mei.ui.component.utils.rememberDeviceInfo
 import com.ljyh.mei.utils.rememberPreference
 import io.github.neoruaa.glasmio.glass.LocalBlurBackdrop
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
@@ -90,8 +91,8 @@ fun AppleMusicTabletLayout(
     val isLiked by stateContainer.isLiked
     val canLike by stateContainer.canLike
 
-    var isShowingPlaylist by stateContainer.landscapeQueueSelected
-    var showDetail by stateContainer.landscapeDetailVisible
+    var isShowingPlaylist by stateContainer.queueSelected
+    var showDetail by stateContainer::tabletDetailVisible
     var footerHeightPx by remember { mutableIntStateOf(0) }
     var albumActionsHeightPx by remember { mutableIntStateOf(0) }
     val shuffleEnabled by stateContainer.playerConnection.shuffleModeEnabled.collectAsState()
@@ -130,7 +131,14 @@ fun AppleMusicTabletLayout(
         ).coerceAtMost(lyricStart / 2)
         val tabletHandleTopInset = AppleMusicDimensions.handleTopInset
         val tabletQueueTopInset = tabletHandleTopInset + 24.dp
-        val paneWidth = (lyricStart - tabletMargin * 2).coerceAtLeast(0.dp)
+        val nearSquare = rememberDeviceInfo().isNearSquare
+        val minPaneWidth = if (nearSquare) {
+            val halfContentWidth = (maxWidth - tabletMargin * 3) / 2
+            val controlsWidth = 48.dp * 2 + 64.dp * 3
+            minOf(halfContentWidth, controlsWidth)
+        } else 0.dp
+        val paneWidth = (lyricStart - tabletMargin * 2).coerceAtLeast(minPaneWidth)
+        val paneTop = if (nearSquare) maxOf(tabletMargin, (maxHeight - paneWidth - footerHeight) / 2) else tabletMargin
         val paneMotion = tween<androidx.compose.ui.unit.Dp>(300, easing = FastOutSlowInEasing)
         val paneOffsetTarget = if (!showDetail) {
             (maxWidth - paneWidth) / 2 - tabletMargin
@@ -163,7 +171,7 @@ fun AppleMusicTabletLayout(
                         IntOffset(offset.roundToPx(), 0)
                     }
                     .onGloballyPositioned { controlPaneBounds = it.boundsInWindow() }
-                    .padding(top = tabletMargin),
+                    .padding(top = paneTop),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Top
             ) {
@@ -345,9 +353,9 @@ fun AppleMusicTabletLayout(
                                 synchronizeEntryWithParent = true,
                                 showSourceBadge = false,
                                 topFadeHeight = AppleMusicDimensions.lyricTopFade,
-                                bottomFadeHeight = AppleMusicDimensions.lyricBottomFade,
+                                bottomFadeHeight = if (nearSquare) 60.dp else AppleMusicDimensions.lyricBottomFade,
                                 rendererVerticalPadding = 0.dp,
-                                lyricOffset = tabletMargin + paneWidth / 2,
+                                lyricOffset = paneTop + paneWidth / 2,
                                 centerMainLyric = true,
                                 regularLyricsLayout = true,
                                 playerConnection = stateContainer.playerConnection,
@@ -357,7 +365,7 @@ fun AppleMusicTabletLayout(
                                     top = 0.dp,
                                     bottom = 0.dp,
                                 ),
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().padding(bottom = if (nearSquare) queueBottom else 0.dp),
                                 onClick = {},
                                 onLongClick = {},
                                 controlsVisible = stateContainer.controlsVisible,

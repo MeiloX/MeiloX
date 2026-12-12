@@ -113,7 +113,7 @@ internal fun LibraryDownloadsPage(
     viewModel: LocalLibraryViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
-    val landscape = rememberDeviceInfo().isLandscape
+    val landscape = rememberDeviceInfo().usesWideLayout
     val navController = LocalNavController.current
     val player = LocalPlayerConnection.current
     val colors = LocalGlassColors.current
@@ -387,7 +387,7 @@ internal fun DownloadLibraryRow(
     entry: DownloadLibraryEntry,
     onPlay: () -> Unit,
     onMore: (Rect) -> Unit,
-    landscape: Boolean = rememberDeviceInfo().isLandscape,
+    landscape: Boolean = rememberDeviceInfo().usesWideLayout,
     showDivider: Boolean = true,
     menuAnchorState: TrackMenuAnchorState? = null,
 ) {

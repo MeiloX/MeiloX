@@ -378,7 +378,7 @@ class MainActivity : ComponentActivity() {
     private val startupUpdates by viewModels<StartupUpdateViewModel>()
     private var userData by mutableStateOf(UserData.VISITOR)
     private var pictureInPictureMode by mutableStateOf(false)
-    private var hasHorizontalBottomBar = false
+    private var hasTopTabs = false
     private var floatingLyricsRequest: Boolean? = null
     private var musicService: MusicService? = null
     private var openSongRecognition by mutableStateOf(false)
@@ -402,11 +402,7 @@ class MainActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         val contentRoot = findViewById<android.view.View>(android.R.id.content)
-        fun pageInsets(insets: WindowInsetsCompat) = applyPageTopInsets(
-            insets,
-            landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
-            horizontalBottomBar = hasHorizontalBottomBar,
-        )
+        fun pageInsets(insets: WindowInsetsCompat) = applyPageTopInsets(insets, hasTopTabs)
         // Keep final dispatch and animation frames aligned with the current navigation layout.
         ViewCompat.setOnApplyWindowInsetsListener(contentRoot) { _, insets -> pageInsets(insets) }
         ViewCompat.setWindowInsetsAnimationCallback(contentRoot,
@@ -729,16 +725,16 @@ class MainActivity : ComponentActivity() {
                                 isMeasured = true
                             }
                     ) {
-                    val isLandscape = rememberDeviceInfo().isLandscape
+                    val usesWideLayout = rememberDeviceInfo().usesWideLayout
                     val horizontalBar = horizontalBottomBarDimensions()
                     val horizontalBarActive = horizontalBar != null
+                    val topBarMode = usesWideLayout && !horizontalBarActive
                     SideEffect {
-                        if (hasHorizontalBottomBar != horizontalBarActive) {
-                            hasHorizontalBottomBar = horizontalBarActive
+                        if (hasTopTabs != topBarMode) {
+                            hasTopTabs = topBarMode
                             ViewCompat.requestApplyInsets(findViewById(android.R.id.content))
                         }
                     }
-                    val topBarMode = isLandscape && !horizontalBarActive
                     val bottomNavigationSurfaceHeight = horizontalBar?.height ?: NavigationBarSurfaceHeight
                     val bottomNavigationHorizontalMargin = horizontalBar?.sideMargin ?: BottomBarHorizontalPadding
                     val bottomNavigationReservation = bottomNavigationSurfaceHeight + NavigationBarBottomMargin
@@ -921,7 +917,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    val miniPlayerVerticalTravel = if (isLandscape) 0.dp else MiniPlayerInlineVerticalTravel
+                    val miniPlayerVerticalTravel = if (usesWideLayout) 0.dp else MiniPlayerInlineVerticalTravel
                     val miniPlayerChromeMotion = rememberMiniPlayerChromeMotion(
                         compact = shouldCompactMiniPlayer,
                         sheet = playerBottomSheetState,
@@ -1041,17 +1037,16 @@ class MainActivity : ComponentActivity() {
                         }
                         onDispose { }
                     }
-                    val immersiveLandscapePlayer = playerContentVisible &&
-                        windowConfiguration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                    DisposableEffect(windowInsetsController, immersiveLandscapePlayer) {
+                    val immersivePlayer = playerContentVisible && usesWideLayout
+                    DisposableEffect(windowInsetsController, immersivePlayer) {
                         val previousBehavior = windowInsetsController.systemBarsBehavior
-                        if (immersiveLandscapePlayer) {
+                        if (immersivePlayer) {
                             windowInsetsController.systemBarsBehavior =
                                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                             windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
                         }
                         onDispose {
-                            if (immersiveLandscapePlayer) {
+                            if (immersivePlayer) {
                                 windowInsetsController.show(WindowInsetsCompat.Type.systemBars())
                                 windowInsetsController.systemBarsBehavior = previousBehavior
                             }
@@ -1449,11 +1444,11 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     val librarySharePresenter = if (SupportsDetachedLibraryShareBackdrop) {
-                                        remember(bottomControlsBackdrop, headerMotion, isLandscape, playerBottomSheetState) {
+                                        remember(bottomControlsBackdrop, headerMotion, usesWideLayout, playerBottomSheetState) {
                                             LibrarySharePresenter(bottomControlsBackdrop) {
                                                 val frame = headerMotion.frame.value
                                                 val route = navController.currentRoute
-                                                !isLandscape &&
+                                                !usesWideLayout &&
                                                     !playerBottomSheetState.isContentVisible &&
                                                     !playerBottomSheetState.isDragging &&
                                                     selectionToolbar.content.value == null &&
@@ -2109,12 +2104,11 @@ private fun Preferences.glassHdrOutputEnabled(): Boolean =
 /** Keep status-bar-based page chrome below the floating window controls. */
 internal fun applyPageTopInsets(
     insets: WindowInsetsCompat,
-    landscape: Boolean,
-    horizontalBottomBar: Boolean = false,
+    hasTopTabs: Boolean,
 ): WindowInsetsCompat {
     val statusType = WindowInsetsCompat.Type.statusBars()
     val visibleStatus = insets.getInsets(statusType)
-    val status = if (landscape && !horizontalBottomBar) {
+    val status = if (hasTopTabs) {
         insets.getInsetsIgnoringVisibility(statusType)
     } else visibleStatus
     val captionTop = insets.getInsets(WindowInsetsCompat.Type.captionBar()).top
