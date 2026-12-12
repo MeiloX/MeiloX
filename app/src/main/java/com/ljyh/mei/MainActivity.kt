@@ -1088,16 +1088,20 @@ class MainActivity : ComponentActivity() {
                     }
                     val immersiveLandscapePlayer = playerContentVisible &&
                         windowConfiguration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                    DisposableEffect(windowInsetsController, immersiveLandscapePlayer) {
+                    // Glasmio owns status bar visibility throughout the horizontal bottom bar layout.
+                    val playerSystemBars = if (horizontalBarActive) {
+                        WindowInsetsCompat.Type.navigationBars()
+                    } else WindowInsetsCompat.Type.systemBars()
+                    DisposableEffect(windowInsetsController, immersiveLandscapePlayer, playerSystemBars) {
                         val previousBehavior = windowInsetsController.systemBarsBehavior
                         if (immersiveLandscapePlayer) {
                             windowInsetsController.systemBarsBehavior =
                                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                            windowInsetsController.hide(WindowInsetsCompat.Type.systemBars())
+                            windowInsetsController.hide(playerSystemBars)
                         }
                         onDispose {
                             if (immersiveLandscapePlayer) {
-                                windowInsetsController.show(WindowInsetsCompat.Type.systemBars())
+                                windowInsetsController.show(playerSystemBars)
                                 windowInsetsController.systemBarsBehavior = previousBehavior
                             }
                         }
@@ -1839,11 +1843,11 @@ class MainActivity : ComponentActivity() {
                                     onSearchClick = { openSearchTab(true) },
                                     backdrop = bottomControlsBackdrop,
                                     horizontal = horizontalBarActive,
+                                    mergeSearch = mergeNavigationSearch,
                                     accessoryLayout = accessoryLayout?.takeIf { it.inline && !playerDismissed },
                                     horizontalMargin = bottomNavigationHorizontalMargin,
                                     bottomMargin = navigationBottomMargin,
                                     onSearchBoundsChanged = { adaptiveNavigation.tabBarBounds.value = it },
-                                    mergeSearch = mergeNavigationSearch,
                                 )
                             }
                         }
@@ -2164,20 +2168,20 @@ private fun AnimatedBottomNavigationRow(
     onSearchClick: () -> Unit,
     backdrop: Backdrop,
     horizontal: Boolean,
+    mergeSearch: Boolean,
     accessoryLayout: MiniPlayerAccessoryLayout?,
     horizontalMargin: Dp,
     bottomMargin: Dp,
     onSearchBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit = {},
-    mergeSearch: Boolean,
 ) {
     MeiloXBottomNavigationBar(
         horizontal = horizontal,
         items = items,
+        detachTrailingItem = !mergeSearch,
         trailingItem = GlasmioTabItem(Index.Search, stringResource(R.string.app_tab_search), SfSymbol.Search),
         selectedKey = selectedKey,
         onExpand = onExpand,
         onSelected = { item -> if (item == Index.Search) onSearchClick() else onSelected(item) },
-        detachTrailingItem = !mergeSearch,
         onReselect = { item -> if (item == Index.Search) onSearchClick() else onSelected(item) },
         compactProgress = compactProgress,
         backdrop = backdrop,
