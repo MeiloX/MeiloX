@@ -1,16 +1,13 @@
 package com.ljyh.mei.ui.screen.setting
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -178,12 +175,10 @@ fun ContentsSetting() {
                         moveUpLabel = stringResource(R.string.move_up),
                         moveDownLabel = stringResource(R.string.move_down),
                     ) { item ->
-                        Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
-                            SettingsOptionIcon(item.symbol.systemName)
-                        }
+                        SettingsOptionIcon(item.symbol.systemName)
                         GlasmioListRowText(
                             text = stringResource(item.labelRes),
-                            modifier = Modifier.weight(1f).padding(start = 12.dp),
+                            modifier = Modifier.weight(1f).padding(start = SettingsOptionIconGap),
                         )
                     }
                 }

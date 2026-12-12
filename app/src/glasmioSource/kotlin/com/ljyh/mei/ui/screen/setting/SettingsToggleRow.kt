@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.preference.GlasmioSwitchPreference
 import io.github.neoruaa.glasmio.ui.LocalGlasmioReorderableSeparatorStartOffsetPx
@@ -37,7 +36,9 @@ internal fun SettingsToggleRow(
 
 @Composable
 internal fun SettingsReorderableRows(content: @Composable () -> Unit) {
-    val iconAndGapPx = with(LocalDensity.current) { 30.dp.roundToPx() + 12.dp.roundToPx() }
+    val iconAndGapPx = with(LocalDensity.current) {
+        SettingsOptionIconSize.roundToPx() + SettingsOptionIconGap.roundToPx()
+    }
     CompositionLocalProvider(
         LocalGlasmioReorderableSeparatorStartOffsetPx provides iconAndGapPx,
         content = content,

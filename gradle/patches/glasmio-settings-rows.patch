@@ -124,15 +124,10 @@ diff --git a/glasmio-ui/src/main/java/io/github/neoruaa/glasmio/ui/IosReorderabl
      val hapticFeedback = LocalHapticFeedback.current
      val rowHeightPx = with(LocalDensity.current) { 52.dp.roundToPx() }
      var liftedIndex by remember { mutableStateOf<Int?>(null) }
-@@ -115,13 +120,17 @@ fun <T> GlasmioReorderableGroup(
-                 // isDragging resets before the settle animation, so hiding an item-owned
-                 // divider with that flag would make it reappear in mid-flight on release.
-                 val rowHeight = 52.dp.roundToPx()
--                val inset = 16.dp.toPx()
-+                val endInset = 16.dp.roundToPx().toFloat()
-+                val startInset = endInset + separatorStartOffset
-+                val leftInset = if (layoutDirection == LayoutDirection.Ltr) startInset else endInset
-+                val rightInset = if (layoutDirection == LayoutDirection.Ltr) endInset else startInset
+@@ -119,9 +124,13 @@ fun <T> GlasmioReorderableGroup(
++                val startInset = inset + separatorStartOffset
++                val leftInset = if (layoutDirection == LayoutDirection.Ltr) startInset else inset
++                val rightInset = if (layoutDirection == LayoutDirection.Ltr) inset else startInset
 +                if (size.width <= leftInset + rightInset) return@drawBehind
                  for (index in 1 until items.size) {
                      val y = (rowHeight * index).toFloat()
