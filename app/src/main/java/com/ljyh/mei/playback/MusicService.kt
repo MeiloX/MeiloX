@@ -56,10 +56,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.analytics.PlaybackStats
 import androidx.media3.exoplayer.analytics.PlaybackStatsListener
 import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.AudioOutputProvider
-import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaConstants
@@ -1822,18 +1819,6 @@ class MusicService : MediaLibraryService(),
         findFullyCachedPlaybackKey(cache, mediaId, effectivePlaybackCacheQuality(quality))
             ?.takeUnless { mediaUriProvider.isRejectedCachedSource(mediaId, it) }
 
-    private class ProfileAudioOutputProvider(
-        val mode: AudioOutputMode,
-        delegate: AudioOutputProvider,
-    ) : ForwardingAudioOutputProvider(delegate)
-
-    private fun createAudioOutputProvider(mode: AudioOutputMode): AudioOutputProvider =
-        ProfileAudioOutputProvider(mode, when (mode) {
-            AudioOutputMode.AAudio -> NativeAudioOutputProvider(this, useOpenSles = false)
-            AudioOutputMode.OpenSLES -> NativeAudioOutputProvider(this, useOpenSles = true)
-            else -> AudioTrackAudioOutputProvider.Builder(this).build()
-        })
-
     /** Reopen both physical outputs without replacing the queue or its entry identities. */
     private fun applyAudioOutputMode(mode: AudioOutputMode, force: Boolean = false) {
         if (!force && audioOutputMode == mode) return
@@ -1858,7 +1843,7 @@ class MusicService : MediaLibraryService(),
                 if (physicalDeck.getRendererType(rendererIndex) == C.TRACK_TYPE_AUDIO) {
                     physicalDeck.createMessage(physicalDeck.getRenderer(rendererIndex))
                         .setType(Renderer.MSG_SET_AUDIO_OUTPUT_PROVIDER)
-                        .setPayload(createAudioOutputProvider(mode))
+                        .setPayload(ProfileAudioOutputProvider(this, mode))
                         .send()
                 }
             }
@@ -1877,7 +1862,7 @@ class MusicService : MediaLibraryService(),
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = ModeAudioSink(createAudioOutputProvider(audioOutputMode)) { provider ->
+            ): AudioSink = ModeAudioSink(ProfileAudioOutputProvider(context, audioOutputMode)) { provider ->
                 val mode = (provider as ProfileAudioOutputProvider).mode
                 val fallback = DefaultAudioSink.Builder(this@MusicService)
                     .setAudioOutputProvider(beatMeter.wrap(provider))
