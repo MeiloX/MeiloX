@@ -87,7 +87,7 @@ val ciRunAttempt = if (isCanonicalCi) providers.gradleProperty("mei.ciRunAttempt
 android {
     namespace = "com.ljyh.mei"
     compileSdk {
-        version = release(37) { minorApiLevel = 1 }
+        version = release(37) { minorApiLevel = 2 }
     }
     ndkVersion = "27.1.12297006"
     useLibrary("android.test.mock")
@@ -106,8 +106,8 @@ android {
             .get()
         minSdk = 31
         targetSdk = 37
-        versionCode = 18
-        versionName = "2.0.0"
+        versionCode = 19
+        versionName = "2.0.1"
         buildConfigField("long", "BUILD_NUMBER", "${buildNumber}L")
         buildConfigField("String", "BUILD_COMMIT_SHA", "\"$buildCommitSha\"")
         buildConfigField("boolean", "BUILD_SOURCE_DIRTY", buildSourceDirty.toString())
