@@ -61,6 +61,7 @@ import com.ljyh.mei.constants.homePlaylistCardSize
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.glass.GlassSurfaceStyle
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
 import io.github.neoruaa.glasmio.scaffold.GlasmioHeaderAction
@@ -303,11 +304,9 @@ internal fun SearchHistorySection(
     onRemove: (String) -> Unit,
     onClear: () -> Unit,
 ) {
-    val colors = LocalGlassColors.current
     Column(Modifier.fillMaxWidth().padding(horizontal = IosPageHorizontalPadding)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.search_history_title), Modifier.weight(1f),
-                style = IosTypography.title2, fontWeight = FontWeight.Bold, color = colors.content)
+            GlasmioSectionTitle(stringResource(R.string.search_history_title), Modifier.weight(1f))
             GlasmioButton(onClick = onClear, style = GlassSurfaceStyle.Navigation) {
                 Text(stringResource(R.string.search_history_clear))
             }

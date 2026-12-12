@@ -1,6 +1,5 @@
 package com.ljyh.mei.ui.screen.setting
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,6 +28,7 @@ import com.ljyh.mei.constants.PodcastsTabEnabledKey
 import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioReorderableGroup
 import io.github.neoruaa.glasmio.ui.GlasmioListRowText
+import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import com.ljyh.mei.ui.local.LocalNavController
 import com.ljyh.mei.ui.local.LocalPlayerAwareWindowInsets
@@ -162,8 +162,8 @@ fun ContentsSetting() {
             it != Index.Home && it != Index.Settings && it != Index.Search
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsSectionTitle(stringResource(R.string.content_tab_order))
+            Column {
+                GlasmioSectionTitle(stringResource(R.string.content_tab_order))
                 SettingsReorderableRows {
                     GlasmioReorderableGroup(
                         items = reorderable,

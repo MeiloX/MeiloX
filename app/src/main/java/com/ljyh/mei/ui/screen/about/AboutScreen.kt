@@ -165,16 +165,6 @@ fun AboutScreen(viewModel: AboutViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun AboutSectionTitle(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, start = 4.dp),
-    )
-}
-
-@Composable
 private fun AboutEntry(systemName: String, title: String, subtitle: String? = null, onClick: () -> Unit) {
     GlasmioListRow(
         title = title,

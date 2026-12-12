@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import android.net.Uri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -35,9 +34,11 @@ import com.ljyh.mei.R
 import com.ljyh.mei.ui.component.AccountNameWithMembership
 import com.ljyh.mei.ui.component.globalProfileHeaderAction
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
+import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.ui.glasmioGroupedListSeparator
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.core.IosTypography
@@ -70,17 +71,16 @@ fun SettingScreen() {
         actions = { listOf(globalProfileHeaderAction()) },
     ) {
         if ("accountProfile" in profile.features["account"].orEmpty()) {
-            item { SettingsSectionTitle(stringResource(R.string.settings_account)) }
-            item { SourceSettingsAccountGroup(profile, openAccount) }
+            item("account") { SourceSettingsAccountGroup(profile, openAccount) }
         } else if (profile.providerId.isNotBlank() && profile.providerId != ProviderIds.LOCAL) {
-            item { SettingsSectionTitle(stringResource(R.string.settings_account)) }
-            item { SettingsGroupedList {
-                SettingsAccountEntry(profile, openAccount)
-            } }
+            item("account") {
+                SettingsGroup(stringResource(R.string.settings_account)) {
+                    SettingsAccountEntry(profile, openAccount)
+                }
+            }
         }
-        item { SettingsSectionTitle(stringResource(R.string.settings_application)) }
-        item {
-            SettingsGroupedList {
+        item("application") {
+            SettingsGroup(stringResource(R.string.settings_application)) {
                 SettingsEntry(stringResource(R.string.general_settings), "gearshape", false) { Screen.GeneralSettings.navigate(navController) }
                 SettingsEntry(stringResource(R.string.settings_appearance), "paintbrush") { Screen.AppearanceSettings.navigate(navController) }
                 SettingsEntry(stringResource(R.string.settings_content), "rectangle.grid.1x2") { Screen.ContentSettings.navigate(navController) }
@@ -96,18 +96,18 @@ fun SettingScreen() {
             Triple(Screen.SongRecognition, R.string.song_recognition, "waveform.badge.magnifyingglass"),
         ).filter { it.first.route in profile.featureRoutes }
         if (extensionScreens.isNotEmpty()) {
-            item { SettingsSectionTitle(stringResource(R.string.settings_extensions)) }
-            item { SettingsGroupedList {
-                extensionScreens.forEachIndexed { index, (screen, title, icon) ->
-                    SettingsEntry(stringResource(title), icon, index > 0) {
-                        screen.navigate(navController) { addQuery("providerId", Uri.encode(profile.providerId)) }
+            item("extensions") {
+                SettingsGroup(stringResource(R.string.settings_extensions)) {
+                    extensionScreens.forEachIndexed { index, (screen, title, icon) ->
+                        SettingsEntry(stringResource(title), icon, index > 0) {
+                            screen.navigate(navController) { addQuery("providerId", Uri.encode(profile.providerId)) }
+                        }
                     }
                 }
-            } }
+            }
         }
-        item { SettingsSectionTitle(stringResource(R.string.settings_information)) }
-        item {
-            SettingsGroupedList {
+        item("information") {
+            SettingsGroup(stringResource(R.string.settings_information)) {
                 SettingsEntry(stringResource(R.string.settings_about), "info.circle", false) { Screen.About.navigate(navController) }
             }
         }
@@ -119,7 +119,7 @@ private fun SourceSettingsAccountGroup(profile: SourceProfileState, openAccount:
     val navController = LocalNavController.current
     val sessionType = rememberNeteaseSessionType(profile.providerId)
     fun open(screen: Screen) = screen.navigate(navController) { addQuery("providerId", Uri.encode(profile.providerId)) }
-    SettingsGroupedList {
+    SettingsGroup(stringResource(R.string.settings_account)) {
         SettingsAccountEntry(profile, openAccount)
         if (profile.account != null) {
             val destinations = accountDestinations(profile.providerId, profile.featureRoutes, profile.features)
@@ -152,25 +152,15 @@ private fun SettingsAccountEntry(profile: SourceProfileState, openAccount: () ->
 }
 
 @Composable
-internal fun SettingsSectionTitle(title: String) {
-    Text(
-        title,
-        style = IosTypography.subheadline,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 12.dp, start = 16.dp),
-    )
-}
-
-@Composable
 fun SettingsGroup(
     title: String,
     footer: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSectionTitle(title)
+    Column {
+        GlasmioSectionTitle(title)
         SettingsGroupedList(content = content)
-        footer?.let { SettingsFooter(it) }
+        footer?.let { GlasmioGroupedTableFooter(it) }
     }
 }
 
@@ -189,16 +179,6 @@ internal fun SettingsOptionIcon(systemName: String) {
         contentDescription = null,
         size = 24.dp,
         tint = LocalGlassColors.current.accent,
-    )
-}
-
-@Composable
-internal fun SettingsFooter(text: String) {
-    Text(
-        text,
-        modifier = Modifier.padding(horizontal = 16.dp),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

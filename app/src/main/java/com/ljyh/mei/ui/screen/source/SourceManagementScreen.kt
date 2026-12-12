@@ -151,7 +151,7 @@ fun SourceManagementScreen(
                 val scripts = compatible[official].orEmpty()
                 if (sources.isEmpty() && scripts.isEmpty()) continue
                 item(if (official) "source-market-official" else "source-market-third-party") {
-                    SourceMarketGroup(stringResource(if (official) R.string.source_market_official else R.string.source_market_third_party)) {
+                    SourceCardGroup(stringResource(if (official) R.string.source_market_official else R.string.source_market_third_party)) {
                         sources.forEach { item ->
                             PackagedSourceMarketRow(item, updateState.busyPackageId, working, viewModel)
                         }
@@ -353,49 +353,52 @@ fun SourceManagementScreen(
             } }
             displayedOrder?.takeIf { it.isNotEmpty() }?.let { order ->
                 item {
-                    val title = when {
-                        !settings.autoFallbackEnabled -> R.string.source_order_when_enabled
-                        settings.preferOriginalProvider -> R.string.source_order_after_original
-                        else -> R.string.source_playback_order
-                    }
-                    Text(stringResource(title), Modifier.padding(start = 16.dp, top = 12.dp))
-                }
-                item {
-                    GlasmioReorderableGroup(
-                        items = order,
-                        onReorder = viewModel::reorderFallbackOrder,
-                        dragHandleContentDescription = stringResource(R.string.reorder_drag_handle),
-                        moveUpLabel = stringResource(R.string.move_up),
-                        moveDownLabel = stringResource(R.string.move_down),
-                    ) { instanceId ->
-                        Text(providersByInstance[instanceId]?.displayName ?: instanceId, modifier = Modifier.weight(1f))
+                    Column {
+                        val title = when {
+                            !settings.autoFallbackEnabled -> R.string.source_order_when_enabled
+                            settings.preferOriginalProvider -> R.string.source_order_after_original
+                            else -> R.string.source_playback_order
+                        }
+                        GlasmioSectionTitle(stringResource(title), Modifier.semantics { heading() })
+                        GlasmioReorderableGroup(
+                            items = order,
+                            onReorder = viewModel::reorderFallbackOrder,
+                            dragHandleContentDescription = stringResource(R.string.reorder_drag_handle),
+                            moveUpLabel = stringResource(R.string.move_up),
+                            moveDownLabel = stringResource(R.string.move_down),
+                        ) { instanceId ->
+                            Text(providersByInstance[instanceId]?.displayName ?: instanceId, modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
             pendingMatch?.let { match ->
-                item { Text(resources.getString(R.string.source_confirm_match, match.originTitle.ifBlank { match.origin.trackId }), Modifier.padding(start = 16.dp, top = 12.dp)) }
-                item { GlasmioGroupedList {
-                    match.candidates.forEach { candidate ->
-                        GlasmioListRow(
-                            title = candidate.track.title,
-                            subtitle = candidate.track.artists.joinToString { it.name } + " · " + candidate.track.album.title,
-                            onClick = { viewModel.chooseMatch(match, candidate) },
-                        )
+                item {
+                    val trackTitle = match.originTitle.ifBlank { match.origin.trackId }
+                    SourceCardGroup(resources.getString(R.string.source_confirm_match, trackTitle)) {
+                        match.candidates.forEach { candidate ->
+                            GlasmioListRow(
+                                title = candidate.track.title,
+                                subtitle = candidate.track.artists.joinToString { it.name } + " · " + candidate.track.album.title,
+                                onClick = { viewModel.chooseMatch(match, candidate) },
+                            )
+                        }
+                        GlasmioListRow(title = resources.getString(R.string.source_defer_match), onClick = viewModel.resolver::dismissPendingMatch)
                     }
-                    GlasmioListRow(title = resources.getString(R.string.source_defer_match), onClick = viewModel.resolver::dismissPendingMatch)
-                } }
+                }
             }
             if (attempts.isNotEmpty()) {
-                item { Text(resources.getString(R.string.source_recent_attempts), Modifier.padding(start = 16.dp, top = 12.dp)) }
-                item { GlasmioGroupedList {
-                    attempts.forEach { attempt ->
-                        GlasmioListRow(
-                            title = providers.find { it.instanceId == attempt.instanceId }?.displayName ?: attempt.instanceId.value,
-                            subtitle = attempt.error?.let { sourceErrorMessage(it) } ?: resources.getString(R.string.source_playable),
-                            showDisclosure = false,
-                        )
+                item {
+                    SourceCardGroup(resources.getString(R.string.source_recent_attempts)) {
+                        attempts.forEach { attempt ->
+                            GlasmioListRow(
+                                title = providers.find { it.instanceId == attempt.instanceId }?.displayName ?: attempt.instanceId.value,
+                                subtitle = attempt.error?.let { sourceErrorMessage(it) } ?: resources.getString(R.string.source_playable),
+                                showDisclosure = false,
+                            )
+                        }
                     }
-                } }
+                }
             }
         }
     }
@@ -531,7 +534,7 @@ fun SourceManagementScreen(
 }
 
 @Composable
-private fun SourceMarketGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun SourceCardGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column {
         GlasmioSectionTitle(title, Modifier.semantics { heading() })
         GlasmioGroupedList(content = content)

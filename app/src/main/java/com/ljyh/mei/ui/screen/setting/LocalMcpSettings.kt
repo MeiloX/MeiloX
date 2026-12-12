@@ -8,9 +8,7 @@ import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,6 +44,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
+import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import kotlinx.coroutines.launch
 
@@ -106,10 +105,7 @@ internal fun LocalMcpSettings() {
                     } else service.update { it.copy(allowLan = allow) }
                 }
             }
-            if (settings.allowLan) {
-                Spacer(Modifier.height(8.dp))
-                SettingsFooter(stringResource(R.string.mcp_lan_description))
-            }
+            if (settings.allowLan) GlasmioGroupedTableFooter(stringResource(R.string.mcp_lan_description))
         }
         item {
             SettingsGroup(stringResource(R.string.mcp_authentication)) {

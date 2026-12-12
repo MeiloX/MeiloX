@@ -54,6 +54,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioButtonSize
 import io.github.neoruaa.glasmio.ui.GlasmioButton
 import io.github.neoruaa.glasmio.glass.GlassEmphasis
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
+import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 import io.github.neoruaa.glasmio.ui.GlasmioSheetTopToolbar
 import io.github.neoruaa.glasmio.ui.GlasmioSheetToolbarButton
@@ -166,48 +167,47 @@ fun SleepTimerSheet(
                 verticalArrangement = Arrangement.spacedBy(SheetCardGroupSpacing),
             ) {
                 SleepTimerStatus(timer, selectedOption, mediaMetadata?.title)
-                Text(
-                    stringResource(if (active) R.string.sleep_timer_adjust else R.string.sleep_timer_duration),
-                    style = IosTypography.subheadline,
-                    color = colors.secondaryContent,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf(listOf(5, 10, 15), listOf(30, 45, 60)).forEach { options ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            options.forEach { minutes ->
-                                val selected = selectedOption == minutes
-                                GlasmioButton(
-                                    onClick = { selectedOption = minutes },
-                                    modifier = Modifier.weight(1f).semantics { this.selected = selected },
-                                    emphasis = if (selected) GlassEmphasis.Prominent else GlassEmphasis.Regular,
-                                ) {
-                                    Text(
-                                        stringResource(R.string.sleep_timer_minutes, minutes),
-                                        style = IosTypography.subheadline,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
+                Column {
+                    GlasmioSectionTitle(
+                        stringResource(if (active) R.string.sleep_timer_adjust else R.string.sleep_timer_duration),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf(listOf(5, 10, 15), listOf(30, 45, 60)).forEach { options ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                options.forEach { minutes ->
+                                    val selected = selectedOption == minutes
+                                    GlasmioButton(
+                                        onClick = { selectedOption = minutes },
+                                        modifier = Modifier.weight(1f).semantics { this.selected = selected },
+                                        emphasis = if (selected) GlassEmphasis.Prominent else GlassEmphasis.Regular,
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.sleep_timer_minutes, minutes),
+                                            style = IosTypography.subheadline,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    GlasmioGroupedList {
-                        val selected = selectedOption == SleepTimer.END_OF_TRACK
-                        GlasmioListRow(
-                            title = stringResource(R.string.sleep_timer_end_of_track),
-                            systemName = "music.note",
-                            modifier = Modifier.semantics { this.selected = selected },
-                            showTopSeparator = false,
-                            onClick = { selectedOption = SleepTimer.END_OF_TRACK },
-                            trailing = {
-                                SfIcon(
-                                    if (selected) "checkmark.circle.fill" else "circle",
-                                    null,
-                                    tint = if (selected) colors.accent else colors.tertiaryContent,
-                                    size = 22.dp,
-                                )
-                            },
-                        )
+                        GlasmioGroupedList {
+                            val selected = selectedOption == SleepTimer.END_OF_TRACK
+                            GlasmioListRow(
+                                title = stringResource(R.string.sleep_timer_end_of_track),
+                                systemName = "music.note",
+                                modifier = Modifier.semantics { this.selected = selected },
+                                showTopSeparator = false,
+                                onClick = { selectedOption = SleepTimer.END_OF_TRACK },
+                                trailing = {
+                                    SfIcon(
+                                        if (selected) "checkmark.circle.fill" else "circle",
+                                        null,
+                                        tint = if (selected) colors.accent else colors.tertiaryContent,
+                                        size = 22.dp,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
                 if (active && !notificationsEnabled) {
