@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -56,9 +57,7 @@ import com.ljyh.mei.constants.DownloadsEnabledKey
 import com.ljyh.mei.constants.CloudMusicEnabledKey
 import com.ljyh.mei.constants.ListeningHistoryEnabledKey
 import com.ljyh.mei.ui.screen.Screen
-import com.ljyh.mei.constants.GlassDiffusionKey
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
-import androidx.compose.runtime.CompositionLocalProvider
 import com.ljyh.mei.constants.PlayerKeepScreenOnKey
 import com.ljyh.mei.constants.PlaylistCoverStyle
 import com.ljyh.mei.constants.PlaylistCoverStyleKey
@@ -392,6 +391,10 @@ private fun AppearanceBottomFloatingSpacing(savedSpacing: Int, setSpacing: (Int)
     }
 }
 
+internal val LocalUpdateGlassDiffusion = staticCompositionLocalOf<(Float, Boolean) -> Unit> {
+    { _, _ -> }
+}
+
 @Composable
 fun LiquidGlassSettings() {
     val navController = LocalNavController.current
@@ -400,59 +403,52 @@ fun LiquidGlassSettings() {
     val (glassHdrEffects, setGlassHdrEffects) = rememberPreference(GlassHdrEffectsKey, false)
     val (reduceTransparency, setReduceTransparency) = rememberPreference(ReduceTransparencyKey, false)
     val appearance = LocalGlassAppearance.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var diffusion by remember(appearance.resolvedGlassDiffusion) { mutableStateOf(appearance.resolvedGlassDiffusion) }
+    val updateGlassDiffusion = LocalUpdateGlassDiffusion.current
 
-    CompositionLocalProvider(LocalGlassAppearance provides appearance.copy(glassDiffusion = diffusion)) {
-        MeiloXPinnedListPage(
-            title = stringResource(R.string.appearance_liquid_glass),
-            onNavigateBack = navController::navigateUp,
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            item { LiquidGlassPreviewCard() }
-            item {
-                SettingsGroupedList {
-                    LiquidGlassDiffusionSliderRow(
-                        value = diffusion,
-                        onValueChange = { diffusion = it },
-                        onCommit = { value ->
-                            diffusion = value
-                            scope.launch { context.dataStore.edit { it[GlassDiffusionKey] = value } }
-                        },
-                        enabled = appearance.usesRefraction,
-                    )
-                }
+    MeiloXPinnedListPage(
+        title = stringResource(R.string.appearance_liquid_glass),
+        onNavigateBack = navController::navigateUp,
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item { LiquidGlassPreviewCard() }
+        item {
+            SettingsGroupedList {
+                LiquidGlassDiffusionSliderRow(
+                    value = appearance.resolvedGlassDiffusion,
+                    onValueChange = { updateGlassDiffusion(it, false) },
+                    onCommit = { updateGlassDiffusion(it, true) },
+                    enabled = appearance.usesRefraction,
+                )
             }
-            item {
-                SettingsGroupedList {
-                    AppearanceToggle(
-                        R.string.appearance_liquid_glass,
-                        if (shaderEffectsSupported) R.string.appearance_liquid_glass_description
-                        else R.string.legacy_appearance_shader_requirement,
-                        "square.on.square",
-                        liquidGlassEnabled && shaderEffectsSupported,
-                        setLiquidGlassEnabled,
-                        enabled = shaderEffectsSupported && !reduceTransparency,
-                    )
-                    AppearanceToggle(
-                        R.string.appearance_glass_hdr_effects,
-                        if (shaderEffectsSupported) null else R.string.legacy_appearance_shader_requirement,
-                        "sun.max.fill",
-                        glassHdrEffects && shaderEffectsSupported,
-                        setGlassHdrEffects,
-                        enabled = shaderEffectsSupported && liquidGlassEnabled && !reduceTransparency,
-                    )
-                    AppearanceToggle(
-                        R.string.appearance_reduce_transparency,
-                        if (shaderEffectsSupported) R.string.appearance_reduce_transparency_description
-                        else R.string.legacy_appearance_reduce_transparency_description,
-                        "circle.lefthalf.filled",
-                        !shaderEffectsSupported || reduceTransparency,
-                        setReduceTransparency,
-                        enabled = shaderEffectsSupported,
-                    )
-                }
+        }
+        item {
+            SettingsGroupedList {
+                AppearanceToggle(
+                    R.string.appearance_liquid_glass,
+                    if (shaderEffectsSupported) R.string.appearance_liquid_glass_description
+                    else R.string.legacy_appearance_shader_requirement,
+                    "square.on.square",
+                    liquidGlassEnabled && shaderEffectsSupported,
+                    setLiquidGlassEnabled,
+                    enabled = shaderEffectsSupported && !reduceTransparency,
+                )
+                AppearanceToggle(
+                    R.string.appearance_glass_hdr_effects,
+                    if (shaderEffectsSupported) null else R.string.legacy_appearance_shader_requirement,
+                    "sun.max.fill",
+                    glassHdrEffects && shaderEffectsSupported,
+                    setGlassHdrEffects,
+                    enabled = shaderEffectsSupported && liquidGlassEnabled && !reduceTransparency,
+                )
+                AppearanceToggle(
+                    R.string.appearance_reduce_transparency,
+                    if (shaderEffectsSupported) R.string.appearance_reduce_transparency_description
+                    else R.string.legacy_appearance_reduce_transparency_description,
+                    "circle.lefthalf.filled",
+                    !shaderEffectsSupported || reduceTransparency,
+                    setReduceTransparency,
+                    enabled = shaderEffectsSupported,
+                )
             }
         }
     }
