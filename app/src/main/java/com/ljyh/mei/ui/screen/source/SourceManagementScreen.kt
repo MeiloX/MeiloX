@@ -35,6 +35,7 @@ import com.ljyh.mei.source.script.PluginManifest
 import com.ljyh.mei.source.script.ScriptNetworkPolicy
 import com.ljyh.mei.source.update.SourceMarketItem
 import com.ljyh.mei.source.update.SourceUpdateReviewReason
+import com.ljyh.mei.ui.component.MeiloXPopUpButton
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.MeiloXSwitch
 import com.ljyh.mei.ui.component.utils.rememberAlertContent
@@ -636,7 +637,14 @@ private fun compatibilityLabel(manifest: PluginManifest): String? = when (manife
 private fun ProviderSetting(title: String, selected: String, providers: List<MusicProvider>, onSelected: (String) -> Unit) {
     val resources = LocalResources.current
     GlasmioListRow(title = title, showDisclosure = false, trailing = {
-        GlasmioPopUpButton(selected, providers.map { it.id }, onSelected, label = { id -> providers.find { it.id == id }?.displayName ?: resources.getString(R.string.source_unavailable) })
+        MeiloXPopUpButton(
+            selected = selected,
+            items = providers.map { it.id },
+            onSelected = onSelected,
+            label = { id ->
+                providers.find { it.id == id }?.displayName ?: resources.getString(R.string.source_unavailable)
+            },
+        )
     })
 }
 private fun Resources.pluginReviewText(manifest: PluginManifest, reasons: List<SourceUpdateReviewReason>, repository: String?, compatibilityLabel: String?): String = buildList {

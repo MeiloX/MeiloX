@@ -250,11 +250,12 @@ import com.ljyh.mei.ui.component.item.LocalTrackAlternateVersionPicker
 import com.ljyh.mei.ui.component.item.TrackAlternateVersionSheet
 import com.ljyh.mei.ui.component.item.rememberTrackAlternateVersionPicker
 import com.ljyh.mei.ui.component.IconButton
+import com.ljyh.mei.ui.component.LocalPopUpButtonPageBackdrop
 import com.ljyh.mei.ui.component.SourcePluginUpdateAlert
 import com.ljyh.mei.ui.component.VersionUpdateAlert
 import com.ljyh.mei.ui.screen.about.StartupUpdate
-import com.ljyh.mei.ui.screen.about.StartupUpdateViewModel
 import com.ljyh.mei.ui.screen.setting.LocalUpdateGlassDiffusion
+import com.ljyh.mei.ui.screen.about.StartupUpdateViewModel
 import com.ljyh.mei.ui.component.player.BottomSheetPlayer
 import com.ljyh.mei.ui.component.player.FloatingLyricsPipScreen
 import com.ljyh.mei.ui.component.player.LocalPlayerLyricsRequest
@@ -354,8 +355,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
-import javax.inject.Inject
 import java.io.IOException
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -490,7 +491,6 @@ class MainActivity : ComponentActivity() {
             }
             val navigationPreferences by navigationPreferencesFlow
                 .collectAsState<Preferences, Preferences?>(initial = initialPreferences)
-            val themeColorMode = navigationPreferences?.get(ThemeColorModeKey).toEnum(ThemeColorMode.Default)
             var glassDiffusionEdit by remember { mutableStateOf<Pair<Float, Boolean>?>(null) }
             val updateGlassDiffusion: (Float, Boolean) -> Unit = remember {
                 { value, save -> glassDiffusionEdit = value to save }
@@ -510,6 +510,7 @@ class MainActivity : ComponentActivity() {
                         if (glassDiffusionEdit == edit) glassDiffusionEdit = null
                     }
             }
+            val themeColorMode = navigationPreferences?.get(ThemeColorModeKey).toEnum(ThemeColorMode.Default)
             val dynamicTheme = themeColorMode == ThemeColorMode.Artwork
             LaunchedEffect(navigationPreferences?.glassHdrOutputEnabled()) {
                 if (navigationPreferences?.glassHdrOutputEnabled() != initialHdrOutput) {
@@ -725,7 +726,6 @@ class MainActivity : ComponentActivity() {
                 ThemeColorMode.Custom -> navigationPreferences?.get(AccentColorKey)?.let { Color(it.toInt()) }
             }
             val effectiveAccent = accentSeedColor ?: defaultAccent
-            MusicTheme(
             val glassAppearance = remember(liquidGlassEnabled, reduceTransparency) {
                 val appearance = derivedStateOf(structuralEqualityPolicy()) {
                     GlassAppearance(
@@ -737,6 +737,7 @@ class MainActivity : ComponentActivity() {
                 }
                 LocalGlassAppearance providesComputed { appearance.value }
             }
+            MusicTheme(
                 seedColor = effectiveAccent,
                 isDark = effectiveDark,
                 dynamicAccent = dynamicTheme && targetThemeColor != null,
@@ -762,6 +763,7 @@ class MainActivity : ComponentActivity() {
                     glassAppearance,
                     LocalUpdateGlassDiffusion provides updateGlassDiffusion,
                     LocalBlurBackdrop provides bottomControlsBackdrop,
+                    LocalPopUpButtonPageBackdrop provides pageContentBackdrop,
                     LocalAccentSeedColor provides accentSeedColor,
                     LocalPageAppearance provides registerPageAppearance,
                     LocalColorfulPageBackgrounds provides colorfulPageBackgrounds,

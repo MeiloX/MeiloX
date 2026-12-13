@@ -47,6 +47,7 @@ import com.ljyh.mei.constants.PreviousPlaybackKey
 import com.ljyh.mei.constants.RestorePlaybackPositionKey
 import com.ljyh.mei.constants.RestorePlaybackStateKey
 import com.ljyh.mei.playback.UsbAudioStatus
+import com.ljyh.mei.ui.component.MeiloXPopUpButton
 import com.ljyh.mei.ui.component.player.hasFloatingLyricsBackgroundPermission
 import com.ljyh.mei.ui.component.player.isXiaomiFloatingLyricsPermissionRequired
 import com.ljyh.mei.ui.component.player.openFloatingLyricsPermissionSettings
@@ -58,7 +59,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
 import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
-import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.icons.SfSymbol
 import com.ljyh.mei.ui.local.LocalNavController
 import com.ljyh.mei.ui.local.LocalPlayerAwareWindowInsets
@@ -156,7 +156,7 @@ fun PlaySetting() {
                     description = stringResource(R.string.restore_playback_state_description),
                 )
                 ValueRow(stringResource(R.string.music_quality), "waveform") {
-                    GlasmioPopUpButton(
+                    MeiloXPopUpButton(
                         selected = musicQuality,
                         items = MusicQuality.entries,
                         onSelected = { quality ->
@@ -178,7 +178,7 @@ fun PlaySetting() {
                         stringResource(usbAudioStatus.labelResource()) + "\n" + stringResource(R.string.audio_output_usb_description)
                     } else null,
                 ) {
-                    GlasmioPopUpButton(
+                    MeiloXPopUpButton(
                         selected = audioOutputMode,
                         items = audioOutputModes,
                         onSelected = onAudioOutputModeChange,
@@ -190,7 +190,7 @@ fun PlaySetting() {
         item {
             SettingsGroup(stringResource(R.string.notification_controls)) {
                 ValueRow(stringResource(R.string.notification_left_action), notificationLeftAction.systemName) {
-                    GlasmioPopUpButton(
+                    MeiloXPopUpButton(
                         selected = notificationLeftAction,
                         items = NotificationAction.entries,
                         onSelected = { action ->
@@ -201,7 +201,7 @@ fun PlaySetting() {
                     )
                 }
                 ValueRow(stringResource(R.string.notification_right_action), notificationRightAction.systemName) {
-                    GlasmioPopUpButton(
+                    MeiloXPopUpButton(
                         selected = notificationRightAction,
                         items = NotificationAction.entries,
                         onSelected = { action ->

@@ -23,12 +23,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ljyh.mei.R
 import com.ljyh.mei.ui.component.AccountNameWithMembership
+import com.ljyh.mei.ui.component.MeiloXPopUpButton
 import com.ljyh.mei.ui.component.globalProfileHeaderAction
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
-import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.core.LocalGlassColors
@@ -188,7 +188,7 @@ internal fun <T> SettingsChoice(
     systemName = systemName,
     enabled = enabled,
     trailing = {
-        GlasmioPopUpButton(
+        MeiloXPopUpButton(
             selected = selected,
             items = values,
             onSelected = onSelected,
