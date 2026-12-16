@@ -323,6 +323,7 @@ internal fun NarrowLandscapePlayer(
                     onSleepTimerClick = overlay::showSleepTimer,
                     onAddToPlaylistClick = { metadata?.let { overlay.showAddToPlaylist(it) } },
                     onDownloadClick = { overlay.handleMoreAction(MoreAction.DOWNLOAD) },
+                    onCommentClick = { overlay.handleMoreAction(MoreAction.COMMENT, metadata) },
                     onMoreClick = overlay::showMoreAction,
                 )
             }

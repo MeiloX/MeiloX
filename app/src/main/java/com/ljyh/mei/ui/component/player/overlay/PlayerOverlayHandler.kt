@@ -46,6 +46,9 @@ class PlayerOverlayHandler(
     /** Optional inline queue route supplied by the active player layout. */
     internal var onShowPlaylist: (() -> Unit)? = null
 
+    /** Optional navigation route for track destinations owned by the overlay host. */
+    internal var onOpenTrackDestination: ((MoreAction, MediaMetadata) -> Unit)? = null
+
     /** Open the inline queue when available, otherwise use the shared sheet. */
     fun showPlaylist() {
         val openPlaylist = onShowPlaylist
@@ -190,6 +193,10 @@ class PlayerOverlayHandler(
                 mediaMetadata?.let {
                     showSongInfo(it)
                 }
+            }
+            MoreAction.COMMENT,
+            MoreAction.SONG_WIKI -> {
+                mediaMetadata?.let { onOpenTrackDestination?.invoke(action, it) }
             }
             else -> {}
         }

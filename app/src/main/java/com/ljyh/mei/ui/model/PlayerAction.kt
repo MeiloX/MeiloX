@@ -16,6 +16,7 @@ enum class PlayerAction(
     SLEEP_TIMER("sleep", R.string.more_action_sleep_timer, "moon"),
     ADD_TO_PLAYLIST("add", R.string.more_action_add_playlist, "text.badge.plus"),
     DOWNLOAD("download", R.string.more_action_download, "arrow.down.circle"),
+    COMMENT("comment", R.string.more_action_comments, "bubble.left.and.bubble.right"),
     MORE("more", R.string.more_actions_title, "ellipsis"),
     ;
 
@@ -31,5 +32,8 @@ enum class PlayerAction(
     }
 }
 
-internal fun PlayerAction.availableFor(metadata: MediaMetadata?, owner: MusicProvider? = null): Boolean =
-    this != PlayerAction.ADD_TO_PLAYLIST || MoreAction.ADD_TO_PLAYLIST.availableFor(metadata, owner)
+internal fun PlayerAction.availableFor(metadata: MediaMetadata?, owner: MusicProvider? = null): Boolean = when (this) {
+    PlayerAction.ADD_TO_PLAYLIST -> MoreAction.ADD_TO_PLAYLIST.availableFor(metadata, owner)
+    PlayerAction.COMMENT -> MoreAction.COMMENT.availableFor(metadata, owner)
+    else -> true
+}

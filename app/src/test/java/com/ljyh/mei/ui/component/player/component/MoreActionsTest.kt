@@ -52,6 +52,37 @@ class MoreActionsTest {
     }
 
     @Test
+    fun playerCommentActionReusesMoreActionMetadataAndFollowsSourceAvailability() {
+        val metadata = MediaMetadata(0, "Song", "", emptyList(), 180000, MediaMetadata.Album(0, "Album"),
+            trackRef = TrackRef("demo", "42"))
+        val source = object : MusicProvider, SourceFeatureCapability {
+            override val id = "demo"
+            override val displayName = "Fixture"
+            override val capabilities = setOf(SourceCapability.FEATURES)
+            override var features = mapOf("social" to setOf("comments"))
+            override var status = SourceStatus.READY
+            override suspend fun invokeFeature(feature: String, action: String, parameters: com.google.gson.JsonObject) =
+                error("Discovery must not invoke a source")
+        }
+        assertEquals(MoreAction.COMMENT.labelRes, PlayerAction.COMMENT.labelRes)
+        assertEquals(MoreAction.COMMENT.systemName, PlayerAction.COMMENT.systemName)
+        assertFalse(PlayerAction.COMMENT in PlayerAction.defaultActions)
+        val configured = listOf(PlayerAction.LYRICS, PlayerAction.COMMENT, PlayerAction.QUEUE)
+        assertEquals(configured, PlayerAction.fromSettings(PlayerAction.toSettings(configured)))
+        assertEquals(configured, configured.filter { it.availableFor(metadata, source) })
+        assertFalse(PlayerAction.COMMENT.availableFor(metadata, null))
+        assertFalse(PlayerAction.COMMENT.availableFor(null, source))
+        assertFalse(PlayerAction.COMMENT.availableFor(metadata.copy(trackRef = TrackRef("another", "42")), source))
+        assertFalse(PlayerAction.COMMENT.availableFor(metadata.copy(isLocal = true), source))
+        assertFalse(PlayerAction.COMMENT.availableFor(metadata.copy(isPodcast = true), source))
+        source.features = emptyMap()
+        assertEquals(listOf(PlayerAction.LYRICS, PlayerAction.QUEUE), configured.filter { it.availableFor(metadata, source) })
+        source.features = mapOf("social" to setOf("comments"))
+        source.status = SourceStatus.DISABLED
+        assertFalse(PlayerAction.COMMENT.availableFor(metadata, source))
+    }
+
+    @Test
     fun onlineActionsUseTheOwningSourcesCapabilitiesAndHostActionsRemainAvailable() {
         val native = MediaMetadata(42, "Song", "", emptyList(), 180000, MediaMetadata.Album(1, "Album"))
         val external = native.copy(id = 0L, trackRef = TrackRef("demo", "42"))

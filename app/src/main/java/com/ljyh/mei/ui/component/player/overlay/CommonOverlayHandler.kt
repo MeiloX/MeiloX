@@ -5,9 +5,11 @@ import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -31,6 +33,7 @@ import com.ljyh.mei.ui.component.player.component.sheet.SongInfoSheet
 import com.ljyh.mei.ui.component.player.state.PlayerStateContainer
 import com.ljyh.mei.ui.component.playlist.CreatePlaylistSheet
 import io.github.neoruaa.glasmio.scaffold.GlasmioBottomSheetState
+import com.ljyh.mei.data.model.MediaMetadata
 import com.ljyh.mei.ui.local.LocalNavController
 import com.ljyh.mei.ui.model.MoreAction
 import com.ljyh.mei.source.api.ProviderIds
@@ -73,6 +76,25 @@ fun CommonOverlayHandler(
     }
     val context = LocalContext.current
     val navController = LocalNavController.current
+    val currentNavController by rememberUpdatedState(navController)
+    val currentCollapsePlayer by rememberUpdatedState(collapsePlayer)
+    DisposableEffect(overlayHandler) {
+        val openTrackDestination: (MoreAction, MediaMetadata) -> Unit = { action, metadata ->
+            val destination = if (action == MoreAction.COMMENT) Screen.Comment else Screen.SongWiki
+            destination.navigate(currentNavController) {
+                addPath(android.net.Uri.encode(metadata.trackRef.trackId))
+                addQuery("providerId", android.net.Uri.encode(metadata.trackRef.providerId))
+            }
+            overlayHandler.dismiss()
+            currentCollapsePlayer()
+        }
+        overlayHandler.onOpenTrackDestination = openTrackDestination
+        onDispose {
+            if (overlayHandler.onOpenTrackDestination === openTrackDestination) {
+                overlayHandler.onOpenTrackDestination = null
+            }
+        }
+    }
     val playerViewModel = stateContainer.playerViewModel
     val sourceViewModel: SourceContentViewModel = hiltViewModel()
     val sourceProviders by sourceViewModel.providers.collectAsStateWithLifecycle()
@@ -209,21 +231,7 @@ fun CommonOverlayHandler(
                     overlayHandler.dismiss()
                 },
                 onActionClick = { action ->
-                    if ((action == MoreAction.COMMENT || action == MoreAction.SONG_WIKI) && playerViewModel.isActionAvailable(action, actionMetadata)) {
-                        actionMetadata?.let { v->
-                            val destination = if (action == MoreAction.COMMENT) Screen.Comment else Screen.SongWiki
-                            destination.navigate(navController) {
-                                addPath(android.net.Uri.encode(v.trackRef.trackId))
-                                addQuery("providerId", v.trackRef.providerId)
-                            }
-                            overlayHandler.dismiss()
-                            collapsePlayer()
-                        }
-
-                    }else{
-                        overlayHandler.handleMoreAction(action, actionMetadata)
-                    }
-
+                    overlayHandler.handleMoreAction(action, actionMetadata)
                 },
                 viewModel = playerViewModel,
                 onFindLyrics = actionMetadata?.let { metadata -> { overlayHandler.showQQMusicSelection(metadata) } },

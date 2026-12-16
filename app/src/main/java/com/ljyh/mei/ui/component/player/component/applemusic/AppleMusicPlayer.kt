@@ -774,6 +774,9 @@ internal fun AppleMusicPlayer(
                                 onDownloadClick = {
                                     overlayHandler.handleMoreAction(com.ljyh.mei.ui.model.MoreAction.DOWNLOAD)
                                 },
+                                onCommentClick = {
+                                    overlayHandler.handleMoreAction(com.ljyh.mei.ui.model.MoreAction.COMMENT, mediaMetadata)
+                                },
                                 onMoreClick = { overlayHandler.showMoreAction() },
                                 isCompact = isCompactControls,
                                 controlSpacing = with(density) { controlGap.toDp() },

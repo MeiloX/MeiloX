@@ -64,6 +64,7 @@ fun PlayerActionToolbar(
     onSleepTimerClick: () -> Unit,
     onAddToPlaylistClick: () -> Unit,
     onDownloadClick: () -> Unit,
+    onCommentClick: () -> Unit,
     horizontalArrangement: Arrangement.Horizontal = Arrangement.SpaceEvenly,
     onMoreClick: () -> Unit
 ) {
@@ -209,6 +210,20 @@ fun PlayerActionToolbar(
                     ShadowedIconButton(
                         pressedAlpha = pressedAlpha,
                         onClick = onDownloadClick,
+                    ) {
+                        SfIcon(
+                            action.systemName,
+                            stringResource(action.labelRes),
+                            tint = Color.White,
+                            weight = FontWeight.Medium,
+                        )
+                    }
+                }
+
+                PlayerAction.COMMENT -> {
+                    ShadowedIconButton(
+                        pressedAlpha = pressedAlpha,
+                        onClick = onCommentClick,
                     ) {
                         SfIcon(
                             action.systemName,
