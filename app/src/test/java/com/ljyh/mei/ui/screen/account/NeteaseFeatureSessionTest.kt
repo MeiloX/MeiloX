@@ -33,11 +33,14 @@ class NeteaseFeatureSessionTest {
 
     @Test fun accountProfileAndDetailReadTheSameMembership() {
         val parser = SourceOnlineParser("fixture-source", ProviderInstanceId("installed:fixture"))
-        val profile = JsonParser.parseString("""{"id":"1","nickname":"User","membership":{"label":"VIP"}}""")
+        val profile = JsonParser.parseString(
+            """{"id":"1","nickname":"User","membership":{"label":"VIP","iconUrl":"https://example.org/vip.png","dynamicIconUrl":"https://example.org/vip.webp"}}""",
+        )
         val detail = JsonParser.parseString("""{"profile":$profile}""")
         assertEquals("VIP", parser.profile(profile).membership?.label)
+        assertEquals("https://example.org/vip.png", parser.profile(profile).membership?.iconUrl)
+        assertEquals("https://example.org/vip.webp", parser.profile(profile).membership?.dynamicIconUrl)
         assertEquals(parser.profile(profile).membership, parser.detail(detail).profile.membership)
-        assertNull(parser.profile(profile).membership?.iconUrl)
         val publicProfile = parser.detail(detail).profile
         profile.asJsonObject.add("membership", com.google.gson.JsonNull.INSTANCE)
         assertNull(parser.profile(profile).withDetail(publicProfile).membership)
@@ -45,6 +48,9 @@ class NeteaseFeatureSessionTest {
         val unknown = parser.profile(profile)
         assertEquals(publicProfile.membership, unknown.withDetail(publicProfile).membership)
         assertNull(unknown.withDetail(publicProfile.copy(id = "other")).membership)
+        val labelOnly = JsonParser.parseString("""{"id":"1","nickname":"User","membership":{"label":"VIP"}}""")
+        assertNull(parser.profile(labelOnly).membership?.iconUrl)
+        assertNull(parser.profile(labelOnly).membership?.dynamicIconUrl)
     }
 
     @Test fun sessionStatusReadsOnlyTheNamedProviderResult() {

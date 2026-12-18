@@ -277,7 +277,7 @@ internal class ScriptMusicProvider(
             if (element.isJsonArray) return com.google.gson.JsonArray().apply { element.asJsonArray.forEach { add(copy(it, depth + 1)) } }
             if (!element.isJsonObject) return element.deepCopy()
             return JsonObject().apply { element.asJsonObject.entrySet().forEach { (key, child) ->
-                val badgeIcon = membership && key == "iconUrl"
+                val badgeIcon = membership && (key == "iconUrl" || key == "dynamicIconUrl")
                 if (badgeIcon && (!child.isJsonPrimitive || !child.asJsonPrimitive.isString || child.asString.length > 8192)) return@forEach
                 if ((badgeIcon || key in imageKeys) && !child.isJsonNull) {
                     if (!child.isJsonPrimitive || !child.asJsonPrimitive.isString) invalid()

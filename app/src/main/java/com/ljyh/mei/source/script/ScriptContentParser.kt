@@ -195,7 +195,10 @@ internal class ScriptContentParser(
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest("$version|$accountId|$revision".toByteArray())
             .joinToString("") { "%02x".format(it) }
         val membership = value.accountMembership()?.let { badge ->
-            badge.copy(iconUrl = badge.iconUrl?.let { resolveOptionalArtwork(it) }?.ifBlank { null })
+            badge.copy(
+                iconUrl = badge.iconUrl?.let { resolveOptionalArtwork(it) }?.ifBlank { null },
+                dynamicIconUrl = badge.dynamicIconUrl?.let { resolveOptionalArtwork(it) }?.ifBlank { null },
+            )
         }
         return SourceAccount(SourceAccountRef(instanceId, ProviderAccountId(accountId)), text(value, "displayName", 1000),
             artwork(value, "avatarUrl"), digest, membership)
