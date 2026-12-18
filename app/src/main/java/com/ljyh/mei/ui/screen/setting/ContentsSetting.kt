@@ -24,7 +24,6 @@ import com.ljyh.mei.constants.NavigationTabOrderKey
 import com.ljyh.mei.constants.PodcastsEnabledKey
 import com.ljyh.mei.constants.PodcastsTabEnabledKey
 import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
-import io.github.neoruaa.glasmio.ui.GlasmioReorderableGroup
 import io.github.neoruaa.glasmio.ui.GlasmioListRowText
 import io.github.neoruaa.glasmio.ui.GlasmioSectionTitle
 import com.ljyh.mei.ui.local.LocalNavController
@@ -110,35 +109,33 @@ fun ContentsSetting() {
         item {
             Column {
                 GlasmioSectionTitle(stringResource(R.string.content_navigation_bar))
-                SettingsReorderableRows {
-                    GlasmioReorderableGroup(
-                        items = reorderable,
-                        onReorder = { reordered ->
-                            val reorderedIterator = reordered.iterator()
-                            val updatedOrder = currentOrder.map { item ->
-                                if (item in reorderable) reorderedIterator.next() else item
-                            }
-                            setOrder(updatedOrder.joinToString(",", transform = Index::name))
-                        },
-                        dragHandleContentDescription = stringResource(R.string.reorder_drag_handle),
-                        moveUpLabel = stringResource(R.string.move_up),
-                        moveDownLabel = stringResource(R.string.move_down),
-                    ) { item ->
-                        val title = stringResource(item.labelRes)
-                        val visible = tabVisibility.getValue(item)
-                        val enabled = item.requiredFeature?.let(enabledByFeature::getValue) ?: true
-                        SettingsOptionIcon(item.symbol.systemName)
-                        GlasmioListRowText(
-                            text = title,
-                            modifier = Modifier.weight(1f).padding(start = SettingsOptionIconGap, end = 12.dp),
-                        )
-                        MeiloXSwitch(
-                            checked = enabled && visible.value,
-                            onCheckedChange = { visible.value = it },
-                            enabled = enabled,
-                            modifier = Modifier.semantics { contentDescription = title },
-                        )
-                    }
+                SettingsReorderableGroup(
+                    items = reorderable,
+                    onReorder = { reordered ->
+                        val reorderedIterator = reordered.iterator()
+                        val updatedOrder = currentOrder.map { item ->
+                            if (item in reorderable) reorderedIterator.next() else item
+                        }
+                        setOrder(updatedOrder.joinToString(",", transform = Index::name))
+                    },
+                    dragHandleContentDescription = stringResource(R.string.reorder_drag_handle),
+                    moveUpLabel = stringResource(R.string.move_up),
+                    moveDownLabel = stringResource(R.string.move_down),
+                ) { item ->
+                    val title = stringResource(item.labelRes)
+                    val visible = tabVisibility.getValue(item)
+                    val enabled = item.requiredFeature?.let(enabledByFeature::getValue) ?: true
+                    SettingsOptionIcon(item.symbol.systemName)
+                    GlasmioListRowText(
+                        text = title,
+                        modifier = Modifier.weight(1f).padding(start = SettingsOptionIconGap, end = 12.dp),
+                    )
+                    MeiloXSwitch(
+                        checked = enabled && visible.value,
+                        onCheckedChange = { visible.value = it },
+                        enabled = enabled,
+                        modifier = Modifier.semantics { contentDescription = title },
+                    )
                 }
                 GlasmioGroupedTableFooter(stringResource(R.string.content_tab_order_hint))
             }

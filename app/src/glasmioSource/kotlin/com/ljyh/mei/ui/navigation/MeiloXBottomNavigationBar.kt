@@ -1,7 +1,6 @@
 package com.ljyh.mei.ui.navigation
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -9,7 +8,6 @@ import androidx.compose.ui.unit.Dp
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.scaffold.GlasmioNavigationBarWithTrailingItem
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
-import io.github.neoruaa.glasmio.ui.LocalEqualHorizontalTabs
 import io.github.neoruaa.glasmio.scaffold.GlasmioAdaptiveNavigationDefaults
 import io.github.neoruaa.glasmio.scaffold.glasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
@@ -40,21 +38,20 @@ internal fun <T> MeiloXBottomNavigationBar(
     horizontalAccessorySpace: Dp,
     onExpandedMainWidthChanged: ((Int) -> Unit)?,
     modifier: Modifier,
-) = CompositionLocalProvider(LocalEqualHorizontalTabs provides (horizontal && !detachTrailingItem)) {
-    GlasmioNavigationBarWithTrailingItem(
-        items = items,
-        trailingItem = trailingItem,
-        detachTrailingItem = detachTrailingItem,
-        selectedKey = selectedKey,
-        onSelected = onSelected,
-        onReselect = onReselect,
-        onExpand = onExpand,
-        compactProgress = compactProgress,
-        backdrop = backdrop,
-        onItemBoundsChanged = onItemBoundsChanged,
-        horizontalAccessorySpace = horizontalAccessorySpace,
-        onExpandedMainWidthChanged = onExpandedMainWidthChanged,
-        modifier = modifier,
-        style = if (horizontal) GlasmioNavigationBarStyle.Horizontal else GlasmioNavigationBarStyle.Portrait,
-    )
-}
+) = GlasmioNavigationBarWithTrailingItem(
+    items = items,
+    trailingItem = trailingItem,
+    detachTrailingItem = detachTrailingItem,
+    selectedKey = selectedKey,
+    onSelected = onSelected,
+    onReselect = onReselect,
+    onExpand = onExpand,
+    compactProgress = compactProgress,
+    backdrop = backdrop,
+    onItemBoundsChanged = onItemBoundsChanged,
+    horizontalAccessorySpace = horizontalAccessorySpace,
+    onExpandedMainWidthChanged = onExpandedMainWidthChanged,
+    equalHorizontalTabs = horizontal && !detachTrailingItem,
+    modifier = modifier,
+    style = if (horizontal) GlasmioNavigationBarStyle.Horizontal else GlasmioNavigationBarStyle.Portrait,
+)
