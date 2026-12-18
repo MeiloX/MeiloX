@@ -27,7 +27,11 @@ internal fun JsonObject.accountMembership(): SourceMembership? {
     val badge = get("membership")?.takeIf(JsonElement::isJsonObject)?.asJsonObject ?: return null
     fun text(key: String, limit: Int) = badge.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
         ?.asString?.trim()?.takeIf { it.isNotEmpty() && it.length <= limit }
-    return SourceMembership(text("label", 64) ?: return null, text("iconUrl", 8192))
+    return SourceMembership(
+        label = text("label", 64) ?: return null,
+        iconUrl = text("iconUrl", 8192),
+        dynamicIconUrl = text("dynamicIconUrl", 8192),
+    )
 }
 
 /** Provider identities stay opaque. Only counters and timestamps are parsed as numbers. */

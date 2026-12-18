@@ -1066,9 +1066,10 @@ class MainActivity : ComponentActivity() {
                                 playerBottomSheetState.progress >= 0.99f
                         }
                     }.value
-                    val playerContentVisible by remember(playerBottomSheetState) {
+                    val playerContentVisibleState = remember(playerBottomSheetState) {
                         derivedStateOf { playerBottomSheetState.isContentVisible }
                     }
+                    val playerContentVisible by playerContentVisibleState
                     val playerDismissed by remember(playerBottomSheetState) {
                         derivedStateOf { playerBottomSheetState.isDismissed }
                     }
@@ -1415,6 +1416,7 @@ class MainActivity : ComponentActivity() {
                         LocalDatabase provides database,
                         LocalNavController provides navController,
                         LocalPlayerConnection provides playerConnection,
+                        com.ljyh.mei.ui.local.LocalPlayerContentVisible provides playerContentVisibleState,
                         LocalPlayerAwareWindowInsets provides pageWindowInsets,
                         LocalUserData provides userData,
                         LocalTrackAlternateVersionPicker provides alternateVersionPicker,

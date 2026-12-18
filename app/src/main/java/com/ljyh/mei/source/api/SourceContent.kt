@@ -115,7 +115,11 @@ data class SourceFeedPage(
     val nextCursor: String? = null,
 )
 
-data class SourceMembership(val label: String, val iconUrl: String? = null)
+data class SourceMembership(
+    val label: String,
+    val iconUrl: String? = null,
+    val dynamicIconUrl: String? = null,
+)
 
 data class SourceAccountRef(val instanceId: ProviderInstanceId, val accountId: ProviderAccountId)
 data class SourceAccount(

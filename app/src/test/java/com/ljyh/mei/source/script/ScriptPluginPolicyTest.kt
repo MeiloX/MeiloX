@@ -1933,11 +1933,20 @@ class ScriptPluginPolicyTest {
         val value = json("""{"accountId":"one","displayName":"User"}""")
         val plain = parser.account(value, instance, "1")
         assertNull(plain.membership)
-        value.add("membership", json("""{"label":"VIP","iconUrl":"https://images.example/vip.png"}"""))
+        value.add(
+            "membership",
+            json("""{"label":"VIP","iconUrl":"https://images.example/vip.png","dynamicIconUrl":"https://images.example/vip.webp"}"""),
+        )
         val member = parser.account(value, instance, "1")
         assertEquals("VIP", member.membership?.label)
         assertEquals("checked:https://images.example/vip.png", member.membership?.iconUrl)
+        assertEquals("checked:https://images.example/vip.webp", member.membership?.dynamicIconUrl)
         assertEquals(plain.sessionRevision, member.sessionRevision)
+        value.add("membership", json("""{"label":"VIP","iconUrl":" ","dynamicIconUrl":"${"a".repeat(8193)}"}"""))
+        val sanitized = parser.account(value, instance, "1")
+        assertEquals("VIP", sanitized.membership?.label)
+        assertNull(sanitized.membership?.iconUrl)
+        assertNull(sanitized.membership?.dynamicIconUrl)
         value.add("membership", json("""{"label":" ","iconUrl":"https://images.example/vip.png"}"""))
         assertNull(parser.account(value, instance, "1").membership)
     }
