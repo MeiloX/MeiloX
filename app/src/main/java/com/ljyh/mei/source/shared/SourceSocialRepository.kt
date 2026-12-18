@@ -12,6 +12,7 @@ import com.ljyh.mei.source.core.BoundSourceFeatures
 import com.ljyh.mei.source.core.SourceFeatureClient
 import com.ljyh.mei.source.core.SourceRouter
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,10 +43,37 @@ data class SourcePrivateMessage(val providerId: String, val id: String, val from
 class SourceSocialRepository @Inject constructor(private val client: SourceFeatureClient, private val router: SourceRouter) {
     private val _officialMessagesAllRead = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 8)
     internal val officialMessagesAllRead: SharedFlow<Pair<String, String>> = _officialMessagesAllRead.asSharedFlow()
+    private val officialParticipantIds = ConcurrentHashMap<Pair<String, String>, Set<String>>()
+    private val _officialParticipantIdsUpdated = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 8)
+    internal val officialParticipantIdsUpdated: SharedFlow<Pair<String, String>> = _officialParticipantIdsUpdated.asSharedFlow()
 
     internal fun notifyOfficialMessagesAllRead(providerId: String, currentUserId: String) {
         if (providerId.isNotBlank() && currentUserId.isNotBlank()) {
             _officialMessagesAllRead.tryEmit(providerId to currentUserId)
+        }
+    }
+
+    internal fun cachedOfficialParticipantIds(providerId: String, currentUserId: String): Set<String>? {
+        if (providerId.isBlank() || currentUserId.isBlank()) return null
+        return officialParticipantIds[providerId to currentUserId]
+    }
+
+    internal fun recordOfficialParticipantIds(
+        providerId: String,
+        currentUserId: String,
+        ids: Set<String>,
+        replace: Boolean = false,
+    ) {
+        if (providerId.isBlank() || currentUserId.isBlank()) return
+        val key = providerId to currentUserId
+        var changed = false
+        officialParticipantIds.compute(key) { _, existing ->
+            val next = if (replace || existing == null) ids.toSet() else existing + ids
+            if (next != existing) changed = true
+            next
+        }
+        if (changed) {
+            _officialParticipantIdsUpdated.tryEmit(key)
         }
     }
 
@@ -60,14 +88,30 @@ class SourceSocialRepository @Inject constructor(private val client: SourceFeatu
 
 class SourceSocialSession internal constructor(val owner: BoundSourceFeatures, val userId: String, private val router: SourceRouter) {
     val providerId get() = owner.providerId
-    suspend fun conversations(official: Boolean, before: Long = -1, offset: Int = 0): SourceConversationPage {
+    suspend fun conversations(official: Boolean, before: Long = -1, offset: Int = 0, limit: Int = 50): SourceConversationPage {
         val result = owner.invoke("messages", if (official) "officialConversations" else "privateConversations",
-            featureParameters { addProperty("before", before); addProperty("offset", offset); addProperty("limit", 50) })
+            featureParameters { addProperty("before", before); addProperty("offset", offset); addProperty("limit", limit) })
         if (!official) return SourceConversationPage(result.featureList().map { parseSourceConversation(providerId, it) }, false, -1)
         val value = result.featureObject()
         val rows = value.featureList("conversations").map { parseSourceConversation(providerId, it) }
         val next = value.get("nextTime")?.asString?.toLongOrNull() ?: -1
         return SourceConversationPage(rows, value.featureBoolean("hasMore") && rows.isNotEmpty(), next)
+    }
+    suspend fun officialParticipantIds(): Set<String>? {
+        if (!owner.supports("messages", "officialConversations")) return null
+        val ids = linkedSetOf<String>()
+        var before = -1L
+        while (true) {
+            val page = conversations(official = true, before = before, limit = 100)
+            val previousSize = ids.size
+            page.conversations.forEach { conversation ->
+                ids += conversation.participant(userId).id
+            }
+            if (!page.hasMore || page.nextTime <= 0 || (before > 0 && page.nextTime >= before) || ids.size == previousSize) {
+                return ids
+            }
+            before = page.nextTime
+        }
     }
     suspend fun messages(userId: String): List<SourcePrivateMessage> = owner.invoke("messages", "privateMessages",
         featureParameters { addProperty("userId", userId) }).featureList().map { parseSourceMessage(providerId, it) }
