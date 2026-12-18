@@ -6,6 +6,7 @@ import com.ljyh.mei.source.shared.SourceMessageContact
 import com.ljyh.mei.source.shared.SourcePrivateConversation
 import com.ljyh.mei.ui.screen.social.ConversationUiState
 import com.ljyh.mei.ui.screen.social.ConversationsUiState
+import com.ljyh.mei.ui.screen.social.filterAggregatedOfficialConversations
 import com.ljyh.mei.ui.screen.social.isOfficialListFullyRead
 import com.ljyh.mei.ui.screen.social.markConversationRead
 import com.ljyh.mei.ui.screen.social.markOfficialGroupRead
@@ -170,6 +171,46 @@ class PrivateMessagesTest {
         assertEquals(0, cleared.conversations[0].unreadCount)
         assertEquals(4, cleared.conversations[1].unreadCount)
         assertSame(cleared, cleared.markOfficialGroupRead())
+    }
+
+    @Test
+    fun outerPrivateListFiltersOnlyAggregatedOfficialParticipants() {
+        val self = SourceMessageContact("netease", "100", "Self", null, null, null)
+        val officialGroup = SourceMessageContact("netease", "8888", "官方号消息", null, null, null)
+        val assistant = SourceMessageContact("netease", "9003", "云音乐小秘书", null, null, null)
+        val officialPeer = SourceMessageContact("netease", "9004", "网易云活动", null, null, null)
+        val normalUser = SourceMessageContact("netease", "200", "Alice", null, null, null)
+
+        val groupRow = SourcePrivateConversation("netease", "c-group", officialGroup, self, 400L, "聚合通知", unreadCount = 1, isOfficialGroup = true)
+        val assistantRow = SourcePrivateConversation("netease", "c-assistant", assistant, self, 300L, "欢迎", unreadCount = 0)
+        val outgoingOfficialRow = SourcePrivateConversation("netease", "c-official-out", self, officialPeer, 200L, "回复", unreadCount = 0)
+        val normalRow = SourcePrivateConversation("netease", "c-normal", normalUser, self, 100L, "Hi", unreadCount = 2)
+
+        val withGroup = listOf(groupRow, assistantRow, outgoingOfficialRow, normalRow)
+        val filtered = filterAggregatedOfficialConversations(
+            conversations = withGroup,
+            currentUserId = self.id,
+            officialParticipantIds = setOf("9003", "9004", "8888"),
+        )
+        assertEquals(listOf("c-group", "c-normal"), filtered.map { it.id })
+
+        val withoutGroup = listOf(assistantRow, outgoingOfficialRow, normalRow)
+        assertSame(
+            withoutGroup,
+            filterAggregatedOfficialConversations(
+                conversations = withoutGroup,
+                currentUserId = self.id,
+                officialParticipantIds = setOf("9003", "9004", "8888"),
+            ),
+        )
+        assertSame(
+            withGroup,
+            filterAggregatedOfficialConversations(
+                conversations = withGroup,
+                currentUserId = self.id,
+                officialParticipantIds = emptySet(),
+            ),
+        )
     }
 
 }

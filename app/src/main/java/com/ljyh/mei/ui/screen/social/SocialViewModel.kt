@@ -139,6 +139,19 @@ internal fun ConversationsUiState.isOfficialListFullyRead(): Boolean =
         nextTime == null &&
         conversations.none { it.unreadCount > 0 }
 
+internal fun filterAggregatedOfficialConversations(
+    conversations: List<SourcePrivateConversation>,
+    currentUserId: String,
+    officialParticipantIds: Set<String>,
+): List<SourcePrivateConversation> {
+    if (officialParticipantIds.isEmpty() || conversations.none { it.isOfficialGroup }) {
+        return conversations
+    }
+    return conversations.filter { conversation ->
+        conversation.isOfficialGroup || conversation.participant(currentUserId).id !in officialParticipantIds
+    }
+}
+
 @HiltViewModel
 class ConversationsViewModel @Inject constructor(private val repository: SourceSocialRepository) : ViewModel() {
     private val _state = MutableStateFlow(ConversationsUiState()); val state = _state.asStateFlow()
@@ -163,6 +176,33 @@ class ConversationsViewModel @Inject constructor(private val repository: SourceS
                 }
             }
         }
+        viewModelScope.launch {
+            repository.officialParticipantIdsUpdated.collect { (provider, account) ->
+                if (officialMessages) return@collect
+                val current = _state.value
+                if (current.providerId == provider && current.currentUserId == account) {
+                    val ids = repository.cachedOfficialParticipantIds(provider, account).orEmpty()
+                    val filtered = filterAggregatedOfficialConversations(current.conversations, account, ids)
+                    if (filtered != current.conversations) {
+                        _state.value = current.copy(conversations = filtered)
+                    }
+                }
+            }
+        }
+    }
+    private fun syncOfficialListState(state: ConversationsUiState) {
+        if (!officialMessages) return
+        val provider = state.providerId ?: return
+        if (!state.isLoading && state.error == null) {
+            val ids = state.conversations.mapTo(linkedSetOf()) { it.participant(state.currentUserId).id }
+            repository.recordOfficialParticipantIds(
+                providerId = provider,
+                currentUserId = state.currentUserId,
+                ids = ids,
+                replace = state.nextTime == null && !state.isLoadingMore,
+            )
+        }
+        syncOfficialAllReadSignal(state)
     }
     private fun syncOfficialAllReadSignal(state: ConversationsUiState) {
         if (!officialMessages) return
@@ -170,6 +210,39 @@ class ConversationsViewModel @Inject constructor(private val repository: SourceS
         if (state.isOfficialListFullyRead()) {
             repository.notifyOfficialMessagesAllRead(provider, state.currentUserId)
         }
+    }
+    private suspend fun fetchConversationsPage(
+        bound: SourceSocialSession,
+        before: Long,
+        silent: Boolean,
+    ): SourceConversationPage {
+        if (officialMessages) {
+            return bound.conversations(true, before)
+        }
+        val cachedIds = if (silent) repository.cachedOfficialParticipantIds(bound.providerId, bound.userId) else null
+        val (page, fetchedIds) = if (cachedIds != null) {
+            bound.conversations(false, before) to null
+        } else {
+            coroutineScope {
+                val pageDeferred = async { bound.conversations(false, before) }
+                val officialIdsDeferred = async {
+                    try {
+                        bound.officialParticipantIds()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                pageDeferred.await() to officialIdsDeferred.await()
+            }
+        }
+        if (fetchedIds != null) {
+            repository.recordOfficialParticipantIds(bound.providerId, bound.userId, fetchedIds, replace = true)
+        }
+        val effectiveIds = fetchedIds ?: cachedIds ?: repository.cachedOfficialParticipantIds(bound.providerId, bound.userId).orEmpty()
+        val filtered = filterAggregatedOfficialConversations(page.conversations, bound.userId, effectiveIds)
+        return if (filtered === page.conversations) page else page.copy(conversations = filtered)
     }
     fun load(officialMessages: Boolean, providerId: String? = null) {
         val scope = officialMessages to providerId
@@ -225,7 +298,7 @@ class ConversationsViewModel @Inject constructor(private val repository: SourceS
                 if (!silent) {
                     _state.value = _state.value.copy(providerId = bound.providerId, currentUserId = bound.userId)
                 }
-                val page = bound.conversations(officialMessages, before)
+                val page = fetchConversationsPage(bound, before, silent)
                 ensureActive()
                 if (silent && refresh) {
                     val latest = _state.value
@@ -237,7 +310,7 @@ class ConversationsViewModel @Inject constructor(private val repository: SourceS
                         currentUserId = bound.userId,
                     )
                     if (nextState != latest) _state.value = nextState
-                    syncOfficialAllReadSignal(nextState)
+                    syncOfficialListState(nextState)
                 } else if (refresh) {
                     hasPaginated = false
                     val conversations = page.conversations.distinctBy { it.id }
@@ -254,7 +327,7 @@ class ConversationsViewModel @Inject constructor(private val repository: SourceS
                         currentUserId = bound.userId,
                     )
                     _state.value = nextState
-                    syncOfficialAllReadSignal(nextState)
+                    syncOfficialListState(nextState)
                 } else {
                     val previous = current.conversations
                     val conversations = (previous + page.conversations).distinctBy { it.id }
@@ -270,7 +343,7 @@ class ConversationsViewModel @Inject constructor(private val repository: SourceS
                         currentUserId = bound.userId,
                     )
                     _state.value = nextState
-                    syncOfficialAllReadSignal(nextState)
+                    syncOfficialListState(nextState)
                 }
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
