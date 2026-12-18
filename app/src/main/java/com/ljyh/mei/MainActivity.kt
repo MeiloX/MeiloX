@@ -364,6 +364,19 @@ class MainActivity : ComponentActivity() {
         const val ACTION_OPEN_SONG_RECOGNITION = "com.ljyh.mei.action.OPEN_SONG_RECOGNITION"
         const val EXTRA_RECOGNITION_PROVIDER = "recognition_provider"
         private const val PENDING_MUSIC_URL = "pending_music_url"
+        private const val GLASS_HDR_BOOTSTRAP_PREFS = "glass_hdr_bootstrap"
+        private const val KEY_GLASS_HDR_OUTPUT = "glass_hdr_output"
+    }
+
+    private fun readGlassHdrBootstrap(): Boolean =
+        getSharedPreferences(GLASS_HDR_BOOTSTRAP_PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_GLASS_HDR_OUTPUT, false)
+
+    private fun writeGlassHdrBootstrap(enabled: Boolean) {
+        val prefs = getSharedPreferences(GLASS_HDR_BOOTSTRAP_PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_GLASS_HDR_OUTPUT) || prefs.getBoolean(KEY_GLASS_HDR_OUTPUT, false) != enabled) {
+            prefs.edit().putBoolean(KEY_GLASS_HDR_OUTPUT, enabled).apply()
+        }
     }
 
     @Inject
@@ -411,6 +424,8 @@ class MainActivity : ComponentActivity() {
         } else {
             externalLinks.receive(intent.action, intent.dataString, intent.flags)
         }
+        val bootstrapHdr = readGlassHdrBootstrap()
+        configureGlassDynamicRange(window, hdrEnabled = bootstrapHdr)
         enableEdgeToEdge()
         val contentRoot = findViewById<android.view.View>(android.R.id.content)
         fun pageInsets(insets: WindowInsetsCompat) = applyPageTopInsets(insets, hasTopTabs)
@@ -428,7 +443,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val initialPreferences = dataStore.data.first()
             sourcePreferences.seed(initialPreferences)
-            configureGlassDynamicRange(window, hdrEnabled = initialPreferences.glassHdrOutputEnabled())
+            val hdrEnabled = initialPreferences.glassHdrOutputEnabled()
+            writeGlassHdrBootstrap(hdrEnabled)
+            if (hdrEnabled != bootstrapHdr) {
+                configureGlassDynamicRange(window, hdrEnabled = hdrEnabled)
+            }
             initializeContent(initialPreferences)
         }
     }
@@ -513,7 +532,9 @@ class MainActivity : ComponentActivity() {
             val themeColorMode = navigationPreferences?.get(ThemeColorModeKey).toEnum(ThemeColorMode.Default)
             val dynamicTheme = themeColorMode == ThemeColorMode.Artwork
             LaunchedEffect(navigationPreferences?.glassHdrOutputEnabled()) {
-                if (navigationPreferences?.glassHdrOutputEnabled() != initialHdrOutput) {
+                val hdrEnabled = navigationPreferences?.glassHdrOutputEnabled()
+                if (hdrEnabled != null) writeGlassHdrBootstrap(hdrEnabled)
+                if (hdrEnabled != initialHdrOutput) {
                     // Recreate material layers in the new window color space, as in the demo.
                     recreate()
                 }
