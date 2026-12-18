@@ -5,8 +5,8 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCanvasBackdrop
 import com.kyant.shapes.Capsule
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -55,10 +59,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
+import coil3.memory.MemoryCache
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.toBitmap
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.ljyh.mei.R
-import com.ljyh.mei.source.shared.SourceMessageContact as MessageContact
 import com.ljyh.mei.source.shared.SourcePrivateConversation as PrivateConversation
 import com.ljyh.mei.source.shared.SourceShareResource as ShareResource
 import com.ljyh.mei.data.model.melox.ShareResourceKind
@@ -97,7 +107,6 @@ import com.ljyh.mei.utils.setClipboard
 import android.net.Uri
 import com.ljyh.mei.ui.screen.source.navigateSourceContent
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -140,9 +149,9 @@ fun ConversationsScreen(
         privateConversationItems(
             conversations = state.conversations,
             currentUserId = currentUser,
-            officialMessages = officialMessages,
             onOfficialGroupClick = { Screen.OfficialMessages.navigate(navController) { state.providerId?.let { addQuery("providerId", Uri.encode(it)) } } },
             onConversationClick = { userId ->
+                viewModel.markRead(userId)
                 Screen.PrivateConversation.navigate(navController) {
                     addPath(Uri.encode(userId))
                     state.providerId?.let { addQuery("providerId", Uri.encode(it)) }
@@ -190,19 +199,14 @@ internal fun LazyListScope.privateConversationItems(
     currentUserId: String,
     onConversationClick: (String) -> Unit,
     onOfficialGroupClick: () -> Unit = {},
-    officialMessages: Boolean = false,
 ) {
     groupedLazyItems(
-        items = conversations.sortedByDescending(PrivateConversation::isOfficialGroup),
+        items = conversations,
         key = { "private-conversation-${it.id}" },
         contentType = "private-conversation",
         firstItemTopPadding = 10.dp,
     ) { conversation, index ->
         val participant = conversation.participant(currentUserId)
-        if (officialMessages) {
-            OfficialConversationRow(conversation, participant) { onConversationClick(participant.id) }
-            return@groupedLazyItems
-        }
         GlasmioListRow(
             title = if (conversation.isOfficialGroup) {
                 stringResource(R.string.official_messages)
@@ -210,14 +214,9 @@ internal fun LazyListScope.privateConversationItems(
             subtitle = conversation.summary,
             leading = {
                 if (conversation.isOfficialGroup) {
-                    OfficialMessagesAvatar(participant.avatarUrl)
+                    OfficialMessagesAvatar()
                 } else {
-                    AsyncImage(
-                        model = participant.avatarUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(44.dp).clip(ContinuousRoundedRectangle(50)),
-                    )
+                    ConversationAvatar(participant.avatarUrl)
                 }
             },
             trailing = if (conversation.unreadCount > 0) {
@@ -249,78 +248,61 @@ internal fun LazyListScope.privateConversationItems(
 }
 
 @Composable
-private fun OfficialConversationRow(
-    conversation: PrivateConversation,
-    participant: MessageContact,
-    onClick: () -> Unit,
-) {
-    val colors = LocalGlassColors.current
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+private fun ConversationAvatar(avatarUrl: String?) {
+    val context = LocalContext.current
+    val avatarSizePx = with(LocalDensity.current) { 44.dp.roundToPx() }
+    val cacheKey = avatarUrl?.takeIf(String::isNotBlank)
+    val initialPainter = remember(context, cacheKey) {
+        cacheKey?.let { key ->
+            val memoryCache = SingletonImageLoader.get(context).memoryCache
+            val entry = memoryCache?.get(MemoryCache.Key(key))
+                ?: memoryCache?.keys?.firstOrNull { it.key == key }?.let(memoryCache::get)
+            entry?.image?.toBitmap()?.asImageBitmap()?.let(::BitmapPainter)
+        }
+    }
+    var stablePainter by remember { mutableStateOf<Painter?>(initialPainter) }
+    if (cacheKey == null) {
+        if (stablePainter != null) stablePainter = null
+    } else if (initialPainter != null && stablePainter == null) {
+        stablePainter = initialPainter
+    }
+    val avatarRequest = remember(context, cacheKey, avatarSizePx) {
+        ImageRequest.Builder(context)
+            .data(cacheKey)
+            .size(avatarSizePx)
+            .memoryCacheKey(cacheKey)
+            .placeholderMemoryCacheKey(cacheKey)
+            .crossfade(false)
+            .build()
+    }
+    val painter = rememberAsyncImagePainter(
+        model = avatarRequest,
+        contentScale = ContentScale.Crop,
+    )
+    val painterState by painter.state.collectAsState()
+    val resolvedPainter = when (val current = painterState) {
+        is AsyncImagePainter.State.Success -> {
+            SideEffect { stablePainter = current.painter }
+            current.painter
+        }
+        is AsyncImagePainter.State.Loading, is AsyncImagePainter.State.Error -> stablePainter ?: initialPainter
+        AsyncImagePainter.State.Empty -> if (cacheKey == null) null else stablePainter ?: initialPainter
+    }
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(ContinuousRoundedRectangle(50))
+            .background(LocalGlassColors.current.elevatedBackground),
     ) {
-        Box(Modifier.size(48.dp)) {
-            AsyncImage(
-                model = participant.avatarUrl,
+        resolvedPainter?.let {
+            Image(
+                painter = it,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().clip(CircleShape),
+                modifier = Modifier.fillMaxSize(),
             )
-            participant.avatarBadgeUrl?.let { badgeUrl ->
-                AsyncImage(
-                    model = badgeUrl,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp).align(Alignment.BottomEnd),
-                )
-            }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    participant.displayName,
-                    Modifier.weight(1f),
-                    style = IosTypography.body,
-                    color = colors.content,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (conversation.lastMessageTime > 0) {
-                    Text(
-                        formatConversationTime(conversation.lastMessageTime),
-                        style = IosTypography.caption,
-                        color = colors.tertiaryContent,
-                        maxLines = 1,
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    conversation.summary,
-                    Modifier.weight(1f),
-                    style = IosTypography.subheadline,
-                    color = colors.secondaryContent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (conversation.unreadCount > 0) {
-                    Box(Modifier.size(8.dp).background(colors.destructive, CircleShape))
-                }
-            }
         }
     }
-}
-
-private fun formatConversationTime(timestamp: Long): String {
-    val time = Calendar.getInstance().apply { timeInMillis = timestamp }
-    val now = Calendar.getInstance()
-    val sameYear = time.get(Calendar.YEAR) == now.get(Calendar.YEAR)
-    val pattern = when {
-        sameYear && time.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR) -> "HH:mm"
-        sameYear -> "M/d"
-        else -> "yyyy/M/d"
-    }
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(timestamp))
 }
 
 @Composable
