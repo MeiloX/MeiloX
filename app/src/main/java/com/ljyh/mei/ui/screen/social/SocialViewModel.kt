@@ -58,20 +58,149 @@ data class ConversationUiState(val isLoading: Boolean = true, val userId: String
 data class MessageContactsUiState(val isLoading: Boolean = true, val contacts: List<SourceMessageContact> = emptyList(),
     val error: String? = null, val providerId: String? = null)
 
+internal fun ConversationsUiState.markConversationRead(userId: String): ConversationsUiState {
+    if (userId.isBlank() || conversations.isEmpty()) return this
+    var changed = false
+    val updated = conversations.map { conversation ->
+        if (!conversation.isOfficialGroup && conversation.unreadCount > 0 &&
+            conversation.participant(currentUserId).id == userId
+        ) {
+            changed = true
+            conversation.copy(unreadCount = 0)
+        } else {
+            conversation
+        }
+    }
+    return if (changed) copy(conversations = updated) else this
+}
+
+internal fun ConversationsUiState.mergeRefreshedConversations(
+    page: SourceConversationPage,
+    officialMessages: Boolean,
+    preserveTail: Boolean,
+    providerId: String,
+    currentUserId: String,
+): ConversationsUiState {
+    val fresh = page.conversations.distinctBy { it.id }
+    if (officialMessages && preserveTail && conversations.isNotEmpty()) {
+        val freshIds = fresh.mapTo(hashSetOf()) { it.id }
+        val tail = conversations.filterNot { it.id in freshIds }
+        val merged = fresh + tail
+        val mergedNextTime = if (tail.isNotEmpty()) {
+            nextTime
+        } else {
+            page.nextTime.takeIf { page.hasMore && merged.isNotEmpty() && it > 0 }
+        }
+        return copy(
+            isLoading = false,
+            isLoadingMore = false,
+            conversations = merged,
+            nextTime = mergedNextTime,
+            providerId = providerId,
+            currentUserId = currentUserId,
+            error = null,
+        )
+    }
+    val mergedNextTime = if (officialMessages) {
+        page.nextTime.takeIf { page.hasMore && fresh.isNotEmpty() && it > 0 }
+    } else {
+        null
+    }
+    return copy(
+        isLoading = false,
+        isLoadingMore = false,
+        conversations = fresh,
+        nextTime = mergedNextTime,
+        providerId = providerId,
+        currentUserId = currentUserId,
+        error = null,
+        loadMoreError = null,
+    )
+}
+
+internal fun ConversationsUiState.markOfficialGroupRead(): ConversationsUiState {
+    if (conversations.isEmpty()) return this
+    var changed = false
+    val updated = conversations.map { conversation ->
+        if (conversation.isOfficialGroup && conversation.unreadCount > 0) {
+            changed = true
+            conversation.copy(unreadCount = 0)
+        } else {
+            conversation
+        }
+    }
+    return if (changed) copy(conversations = updated) else this
+}
+
+internal fun ConversationsUiState.isOfficialListFullyRead(): Boolean =
+    !isLoading &&
+        !isLoadingMore &&
+        error == null &&
+        nextTime == null &&
+        conversations.none { it.unreadCount > 0 }
+
 @HiltViewModel
-class ConversationsViewModel @Inject constructor(repository: SourceSocialRepository) : ViewModel() {
+class ConversationsViewModel @Inject constructor(private val repository: SourceSocialRepository) : ViewModel() {
     private val _state = MutableStateFlow(ConversationsUiState()); val state = _state.asStateFlow()
     private var officialMessages = false
+    private var loadedScope: Pair<Boolean, String?>? = null
+    private var hasPaginated = false
     private var loadJob: Job? = null
     private val session = SocialScreenSession(repository, viewModelScope) {
-        loadJob?.cancel(); _state.value = ConversationsUiState(isLoading = false, error = "音源或账号已变更")
+        loadJob?.cancel()
+        loadedScope = null
+        hasPaginated = false
+        _state.value = ConversationsUiState(isLoading = false, error = "音源或账号已变更")
+    }
+    init {
+        viewModelScope.launch {
+            repository.officialMessagesAllRead.collect { (provider, account) ->
+                if (officialMessages) return@collect
+                val current = _state.value
+                if (current.providerId == provider && current.currentUserId == account) {
+                    val updated = current.markOfficialGroupRead()
+                    if (updated != current) _state.value = updated
+                }
+            }
+        }
+    }
+    private fun syncOfficialAllReadSignal(state: ConversationsUiState) {
+        if (!officialMessages) return
+        val provider = state.providerId ?: return
+        if (state.isOfficialListFullyRead()) {
+            repository.notifyOfficialMessagesAllRead(provider, state.currentUserId)
+        }
     }
     fun load(officialMessages: Boolean, providerId: String? = null) {
-        session.open(providerId); this.officialMessages = officialMessages; refresh()
+        val scope = officialMessages to providerId
+        val isSameScope = loadedScope == scope
+        session.open(providerId)
+        this.officialMessages = officialMessages
+        loadedScope = scope
+        val current = _state.value
+        if (isSameScope && current.conversations.isNotEmpty() && current.error == null) {
+            syncSilently()
+        } else {
+            hasPaginated = false
+            refresh()
+        }
     }
     fun refresh() {
+        hasPaginated = false
         loadJob?.cancel()
-        fetch(refresh = true, before = -1)
+        fetch(refresh = true, before = -1, silent = false)
+    }
+    private fun syncSilently() {
+        loadJob?.cancel()
+        fetch(refresh = true, before = -1, silent = true)
+    }
+    fun markRead(userId: String) {
+        val current = _state.value
+        val updated = current.markConversationRead(userId)
+        if (updated != current) {
+            _state.value = updated
+            syncOfficialAllReadSignal(updated)
+        }
     }
     fun loadMore() {
         val current = _state.value
@@ -79,43 +208,84 @@ class ConversationsViewModel @Inject constructor(repository: SourceSocialReposit
         if (!officialMessages || current.isLoading || current.isLoadingMore || current.error != null) return
         fetch(refresh = false, before = before)
     }
-    private fun fetch(refresh: Boolean, before: Long) {
+    private fun fetch(refresh: Boolean, before: Long, silent: Boolean = false) {
         val current = _state.value
-        _state.value = current.copy(
-            isLoading = refresh,
-            isLoadingMore = !refresh,
-            error = null,
-            loadMoreError = null,
-        )
+        if (!silent) {
+            _state.value = current.copy(
+                isLoading = refresh,
+                isLoadingMore = !refresh,
+                error = null,
+                loadMoreError = null,
+            )
+        }
         loadJob = viewModelScope.launch {
             try {
                 val bound = session.get()
                 ensureActive()
-                _state.value = _state.value.copy(providerId = bound.providerId, currentUserId = bound.userId)
+                if (!silent) {
+                    _state.value = _state.value.copy(providerId = bound.providerId, currentUserId = bound.userId)
+                }
                 val page = bound.conversations(officialMessages, before)
                 ensureActive()
-                val previous = if (refresh) emptyList() else current.conversations
-                val conversations = (previous + page.conversations).distinctBy { it.id }
-                val nextTime = page.nextTime.takeIf {
-                    page.hasMore && conversations.size > previous.size && it > 0 && (refresh || it < before)
+                if (silent && refresh) {
+                    val latest = _state.value
+                    val nextState = latest.mergeRefreshedConversations(
+                        page = page,
+                        officialMessages = officialMessages,
+                        preserveTail = hasPaginated,
+                        providerId = bound.providerId,
+                        currentUserId = bound.userId,
+                    )
+                    if (nextState != latest) _state.value = nextState
+                    syncOfficialAllReadSignal(nextState)
+                } else if (refresh) {
+                    hasPaginated = false
+                    val conversations = page.conversations.distinctBy { it.id }
+                    val nextTime = if (officialMessages) {
+                        page.nextTime.takeIf { page.hasMore && conversations.isNotEmpty() && it > 0 }
+                    } else {
+                        null
+                    }
+                    val nextState = ConversationsUiState(
+                        isLoading = false,
+                        conversations = conversations,
+                        nextTime = nextTime,
+                        providerId = bound.providerId,
+                        currentUserId = bound.userId,
+                    )
+                    _state.value = nextState
+                    syncOfficialAllReadSignal(nextState)
+                } else {
+                    val previous = current.conversations
+                    val conversations = (previous + page.conversations).distinctBy { it.id }
+                    if (conversations.size > previous.size) hasPaginated = true
+                    val nextTime = page.nextTime.takeIf {
+                        page.hasMore && conversations.size > previous.size && it > 0 && it < before
+                    }
+                    val nextState = ConversationsUiState(
+                        isLoading = false,
+                        conversations = conversations,
+                        nextTime = nextTime,
+                        providerId = bound.providerId,
+                        currentUserId = bound.userId,
+                    )
+                    _state.value = nextState
+                    syncOfficialAllReadSignal(nextState)
                 }
-                _state.value = ConversationsUiState(
-                    isLoading = false,
-                    conversations = conversations,
-                    nextTime = nextTime,
-                    providerId = bound.providerId,
-                    currentUserId = bound.userId,
-                )
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
                 ensureActive()
                 val message = error.message?.takeIf(String::isNotBlank) ?: error.toString()
-                _state.value = if (error.lostAccountAccess()) {
-                    ConversationsUiState(isLoading = false, error = message)
+                if (error.lostAccountAccess()) {
+                    hasPaginated = false
+                    loadedScope = null
+                    _state.value = ConversationsUiState(isLoading = false, error = message)
+                } else if (silent) {
+                    // Preserve the visible list when a background read-sync fails transiently.
                 } else if (refresh) {
-                    _state.value.copy(isLoading = false, isLoadingMore = false, error = message, loadMoreError = null)
+                    _state.value = _state.value.copy(isLoading = false, isLoadingMore = false, error = message, loadMoreError = null)
                 } else {
-                    _state.value.copy(isLoadingMore = false, loadMoreError = message)
+                    _state.value = _state.value.copy(isLoadingMore = false, loadMoreError = message)
                 }
             }
         }

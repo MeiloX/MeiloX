@@ -14,6 +14,9 @@ import com.ljyh.mei.source.core.SourceRouter
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 /** Public user identity is scoped to its provider, independent of the signed-in account. */
 data class SourceMessageContact(val providerId: String, val id: String, val nickname: String,
@@ -37,6 +40,15 @@ data class SourcePrivateMessage(val providerId: String, val id: String, val from
 
 @Singleton
 class SourceSocialRepository @Inject constructor(private val client: SourceFeatureClient, private val router: SourceRouter) {
+    private val _officialMessagesAllRead = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 8)
+    internal val officialMessagesAllRead: SharedFlow<Pair<String, String>> = _officialMessagesAllRead.asSharedFlow()
+
+    internal fun notifyOfficialMessagesAllRead(providerId: String, currentUserId: String) {
+        if (providerId.isNotBlank() && currentUserId.isNotBlank()) {
+            _officialMessagesAllRead.tryEmit(providerId to currentUserId)
+        }
+    }
+
     suspend fun open(providerId: String? = null): SourceSocialSession {
         val scopeId = "messages:${UUID.randomUUID()}"
         val owner = if (providerId == null) client.current(scopeId) else client.bind(providerId, scopeId)
