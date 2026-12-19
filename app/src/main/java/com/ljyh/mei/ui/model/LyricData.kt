@@ -15,6 +15,7 @@ data class LyricData(
     @Transient internal val privateSession: BoundSourceFeatures? = null,
     @Transient internal val qqSongId: String? = null,
     @Transient internal val isTimelineVerifiedWordFallback: Boolean = false,
+    @Transient internal val fromQQPlugin: Boolean = false,
 )
 
 

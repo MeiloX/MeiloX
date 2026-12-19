@@ -114,7 +114,10 @@ fun QQMusicSelectSheet(
         candidates = if (closeRequested) retainedCandidates.value else candidates,
         offsetMs = if (closeRequested) retainedOffset.value else offsetMs,
         isLoading = displayedSearch is Resource.Loading,
-        errorMessage = (displayedSearch as? Resource.Error)?.message,
+        errorMessage = if (displayedSearch is Resource.Error) {
+            val timeout = displayedSearch.message.orEmpty().contains("timed out", ignoreCase = true)
+            stringResource(if (timeout) R.string.lyric_search_timeout else R.string.lyric_search_failed)
+        } else null,
         onSelectCandidate = { viewmodel.selectLyricCandidate(mediaMetadata, it) },
         onAdjustOffset = { viewmodel.adjustLyricOffset(mediaMetadata, it) },
         onResetOffset = { viewmodel.resetLyricOffset(mediaMetadata) },

@@ -50,7 +50,7 @@ class LyricPrioritySettingsTest {
     }
 
     @Test
-    fun sourceOverrideTakesPrecedenceOverGlobalOrder() {
+    fun onlyConfiguredSourcesHaveAnOrder() {
         val global = LyricVariant.DefaultPriorityOrder
         val override = listOf(
             LyricVariant.ProviderQrc,
@@ -62,17 +62,45 @@ class LyricPrioritySettingsTest {
             LyricVariant.ProviderLrc,
         )
         val state = LyricPrioritySettingsState(
-            globalOrder = global,
             sourceOverrides = mapOf("netease" to override),
         )
 
-        assertEquals(override, state.orderFor("netease"))
-        assertEquals(global, state.orderFor("qqmusic"))
-        assertEquals(global, state.orderFor(null))
+        assertEquals(override.filterNot { it.source == LyricSource.Provider }, state.orderFor("netease"))
+        assertEquals(null, state.orderFor("qqmusic"))
+        assertEquals(null, state.orderFor(null))
 
         val overrides = mapOf("netease" to override, "local" to global)
         assertEquals(overrides, decodeLyricVariantOverrides(encodeLyricVariantOverrides(overrides)))
         assertEquals(emptyMap<String, List<LyricVariant>>(), decodeLyricVariantOverrides("{broken"))
+    }
+
+    @Test
+    fun nativeRulesHideAliasesAndRetainTheVisibleOrder() {
+        for (id in listOf("netease", "qqmusic")) {
+            val order = sourceOrder(id)
+            assertEquals(5, order.size)
+            assertEquals(order, sourceOrder(id, normalizeLyricVariantOrder(order)))
+        }
+        assertEquals(LyricVariant.QqQrc, sourceOrder("qqmusic").first())
+        assertEquals(LyricVariant.ProviderQrc, sourceOrder("other").first())
+    }
+
+    @Test
+    fun incompleteCandidatesCannotCreateComparisonCycles() {
+        fun sample(source: LyricSource, count: Int) = wordTimed(source).copy(
+            lyricLine = QRCParser.parse((0 until count).joinToString("\n") {
+                val start = it * 7000
+                "[$start,1000]First($start,500) line(${start + 500},500)"
+            }, null),
+        )
+        val a = sample(LyricSource.AM, 5)
+        val b = sample(LyricSource.NetEaseCloudMusic, 7)
+        val c = sample(LyricSource.QQMusic, 10)
+        val songs = listOf(a, b, c)
+        for (x in songs) for (y in songs - x) {
+            val ordered = listOf(x, y) + (songs - x - y)
+            assertSame(b, selectAutomaticLyric(ordered, 70_000, priorityOrder = LyricVariant.DefaultPriorityOrder))
+        }
     }
 
     @Test
@@ -106,6 +134,26 @@ class LyricPrioritySettingsTest {
             LyricVariant.ProviderLrc,
         )
         assertSame(provider, selectAutomaticLyric(candidates, 10_000, priorityOrder = providerFirst))
+    }
+
+    @Test
+    fun lineFirstRuleWinsUnlessTheSharedLinesAreClearlyOffTime() {
+        fun lines(source: LyricSource, shift: Int) = LyricData(
+            isVerbatim = false, source = source,
+            lyricLine = LRCParser.parse((0..8).joinToString("\n") {
+                "[00:%02d.00]A distinct melody number %d".format(java.util.Locale.ROOT, 5 * it + shift, it)
+            }, null),
+        )
+        val native = lines(LyricSource.NetEaseCloudMusic, 1)
+        val aligned = lines(LyricSource.QQMusic, 1)
+        val late = lines(LyricSource.QQMusic, 4)
+        val order = listOf(LyricVariant.QqLrc, LyricVariant.NeteaseLrc)
+        assertSame(aligned, selectAutomaticLyric(listOf(native, aligned), 50_000, native.source, order))
+        assertSame(native, selectAutomaticLyric(listOf(native, late), 50_000, native.source, order))
+        val words = wordTimed(LyricSource.NetEaseCloudMusic)
+        val line = aligned.copy(lyricLine = LRCParser.parse("[00:01.00]First line", null))
+        assertSame(line, selectAutomaticLyric(listOf(words, line), 8_000, words.source,
+            listOf(LyricVariant.QqLrc, LyricVariant.NeteaseYrc)))
     }
 
     private fun wordTimed(source: LyricSource): LyricData = LyricData(

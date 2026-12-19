@@ -30,6 +30,9 @@ private const val QQ_PLUGIN_DEFAULT_TIMEOUT_MS = 8_000L
 private const val QQ_PLUGIN_MAX_QUERIES = 4
 private const val QQ_PLUGIN_MAX_SEARCH_RESULTS = 40
 private const val QQ_PLUGIN_MAX_LYRIC_CANDIDATES = 10
+// Reserve a fallback window even for short preload requests.
+internal fun qqPluginBudget(total: Long): Long = (total * 2 / 3).coerceAtMost(6_000L)
+
 private val qqPluginGson = Gson()
 
 private class QQPluginLookupException(message: String) : Exception(message)
@@ -61,10 +64,10 @@ internal suspend fun LyricRepository.findQQLyrics(
     fun remainingMillis() = timeoutMillis - started.elapsedNow().inWholeMilliseconds
     val isNativeQQ = metadata.trackRef.providerId == QQ_PLUGIN_PROVIDER_ID
     var pluginFailure: String? = null
-    val pluginAvailable = if (isNativeQQ) qqPluginLyricsAvailable() else qqPluginSearchAvailable()
+    val pluginAvailable = qqPluginLyricsAvailable() && (isNativeQQ || qqPluginSearchAvailable())
 
     if (pluginAvailable) {
-        val pluginBudget = (timeoutMillis * 45 / 100).coerceIn(900L, 4_000L).coerceAtMost(timeoutMillis)
+        val pluginBudget = qqPluginBudget(timeoutMillis)
         val pluginStarted = TimeSource.Monotonic.markNow()
         var finished = false
         val pluginMatch = withTimeoutOrNull(pluginBudget) {
@@ -140,7 +143,7 @@ internal suspend fun LyricRepository.fetchQQLyrics(
     val mid = song.mid?.takeIf(String::isNotBlank)
         ?: song.qid.takeUnless { it.toLongOrNull() != null }
     if (mid != null && qqPluginLyricsAvailable()) {
-        val pluginBudget = (timeoutMillis * 45 / 100).coerceIn(900L, 4_000L).coerceAtMost(timeoutMillis)
+        val pluginBudget = qqPluginBudget(timeoutMillis)
         val pluginMatch = withTimeoutOrNull(pluginBudget) {
             try {
                 val sourceLyrics = fetchQQPluginLyrics(TrackRef(QQ_PLUGIN_PROVIDER_ID, mid))
@@ -166,7 +169,7 @@ internal suspend fun LyricRepository.searchQQPluginCandidates(
     timeoutMillis: Long = 3_500L,
 ): Resource<List<ItemSong>> {
     if (keyword.isBlank()) return Resource.Success(emptyList())
-    if (!qqPluginSearchAvailable()) {
+    if (!qqPluginLyricsAvailable() || !qqPluginSearchAvailable()) {
         return Resource.Error("QQ Music source plugin unavailable")
     }
     return try {
@@ -351,7 +354,7 @@ private suspend fun LyricRepository.fetchQQPluginOutcomes(
     val storageKey = metadata.lyricStorageKey()
     candidates.map { item ->
         async {
-            val mid = item.pluginLyricsMid ?: item.mid?.takeIf(String::isNotBlank)
+            val mid = item.pluginLyricsMid ?: item.mid.takeIf(String::isNotBlank)
             val song = item.toQQSong(storageKey)
             if (mid == null) {
                 return@async QQPluginLyricsOutcome(
@@ -452,10 +455,19 @@ private fun SourceLyrics.toQQPluginRanked(durationMs: Long): RankedQQLyrics? {
     } else raw
     val quality = variants.mapNotNull { it.lyricQuality(durationMs, nativeSource = null) }
         .maxOrNull() ?: return null
-    return RankedQQLyrics(finalRaw, variants, quality)
+    return RankedQQLyrics(finalRaw, variants.map { it.copy(fromQQPlugin = true) }, quality)
 }
 
-private fun stableQQPluginSongId(mid: String): Long {
+// Older bindings stored the local MID hash in qid. Keep that key for caches
+// and resolve a verified service ID only at the network boundary.
+internal suspend fun QQSong.builtInId(resolve: suspend (String) -> Long?): Long? {
+    val numeric = qid.toLongOrNull()?.takeIf { it > 0 }
+    val key = mid?.takeIf(String::isNotBlank) ?: qid.takeIf { numeric == null && it.isNotBlank() }
+    if (key == null || (numeric != null && numeric != stableQQPluginSongId(key))) return numeric
+    return resolve(key)?.takeIf { it > 0 }
+}
+
+internal fun stableQQPluginSongId(mid: String): Long {
     var hash = 1125899906842597L
     for (byte in mid.toByteArray(Charsets.UTF_8)) {
         hash = (hash xor (byte.toLong() and 0xff)) * 1099511628211L
@@ -463,7 +475,7 @@ private fun stableQQPluginSongId(mid: String): Long {
     return (hash and Long.MAX_VALUE).takeIf { it != 0L } ?: 1L
 }
 
-private fun Throwable.toQQPluginFailureMessage(): String {
+internal fun Throwable.toQQPluginFailureMessage(): String {
     if (this is QQPluginLookupException) return message ?: "QQ Music source plugin error"
     val code = (this as? SourceException)?.code
     val base = when (code) {
@@ -483,8 +495,7 @@ private fun Throwable.toQQPluginFailureMessage(): String {
         SourceErrorCode.PLAYBACK_RESTRICTED -> "QQ Music source playback restricted"
         SourceErrorCode.AMBIGUOUS_MATCH -> "QQ Music source match is ambiguous"
         SourceErrorCode.CANCELLED -> "QQ Music source request cancelled"
-        null -> message?.takeIf(String::isNotBlank) ?: "QQ Music source error"
+        null -> "QQ Music source error"
     }
-    val detail = message?.takeIf { it.isNotBlank() && it != base }
-    return if (detail == null) base else "$base: $detail"
+    return base
 }

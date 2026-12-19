@@ -433,7 +433,8 @@ internal fun selectWithReference(
         val (finalSource, finalVariants) = if (verification.lyricShiftMs != 0) {
             val shifted = raw.withLyricShift(verification.lyricShiftMs)
             val reparsed = buildLyricVariants(listOf(shifted)).map {
-                it.copy(qqSongId = candidate.song.qid, isTimelineVerifiedWordFallback = !isStrict)
+                it.copy(qqSongId = candidate.song.qid, isTimelineVerifiedWordFallback = !isStrict,
+                    fromQQPlugin = words.fromQQPlugin)
             }
             if (reparsed.none(LyricData::isVerbatim)) return@mapNotNull null
             shifted to reparsed
@@ -596,15 +597,20 @@ private suspend fun LyricRepository.fetchRankedQQLyrics(
     durationMs: Long,
 ): RankedQQLyrics? {
     if (timeoutMillis <= 0) return null
-    val id = song.qid.toLongOrNull()?.takeIf { it > 0 } ?: return null
-    val responses = withTimeoutOrNull(timeoutMillis) {
+    return withTimeoutOrNull(timeoutMillis) {
+        val id = song.builtInId { resolveQQSongId(it) } ?: return@withTimeoutOrNull null
+        fetchByNumericId(song, id, durationMs)
+    }
+}
+
+private suspend fun LyricRepository.fetchByNumericId(song: QQSong, id: Long, durationMs: Long): RankedQQLyrics? {
+    val responses =
         getLyricsBatch(
             listOf(
                 BatchLyricRequest(key = "w", song = song, songId = id, wordTimed = true),
                 BatchLyricRequest(key = "l", song = song, songId = id, wordTimed = false),
             ),
         )
-    } ?: return null
     return withContext(Dispatchers.Default) {
         rankQQLyricResponses(responses["w"], responses["l"], id, durationMs)
     }

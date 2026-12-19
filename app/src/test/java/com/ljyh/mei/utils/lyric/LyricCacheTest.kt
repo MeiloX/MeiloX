@@ -127,6 +127,7 @@ class LyricCacheTest {
         val cacheInfo = Triple(lrc, null, "LRC")
         assertNotNull(buildLyricCacheUpdate("42", public, cacheInfo, null))
         assertNull(buildLyricCacheUpdate("42", scoped, cacheInfo, null))
+        assertNull(buildLyricCacheUpdate("42", public.copy(fromQQPlugin = true), cacheInfo, null))
 
         val invalidated = async(start = CoroutineStart.UNDISPATCHED) {
             runCatching { sessionA.awaitInvalidation() }.exceptionOrNull()
@@ -195,7 +196,7 @@ class LyricCacheTest {
         val candidates = loadedLyricCandidates(metadata, variants)
         assertEquals(available, candidates.mapNotNull { it.variant }.toSet())
         assertTrue(candidates.all { it.key.contains(metadata.lyricStorageKey()) })
-        assertEquals(LyricSource.AM, mergeLyrics(sources).source)
+        assertEquals(LyricSource.QQMusic, mergeLyrics(sources).source)
         val own = requireNotNull(selectAutomaticLyric(variants.filter { it.source == LyricSource.Provider }))
         assertEquals(LyricSource.Provider, own.source)
         assertEquals(LyricVariant.ProviderLrc, lyricVariantOf(own))

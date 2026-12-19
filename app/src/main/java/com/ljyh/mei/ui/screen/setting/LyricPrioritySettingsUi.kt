@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +30,7 @@ import com.ljyh.mei.ui.local.LocalPlayerAwareWindowInsets
 import com.ljyh.mei.ui.model.LyricVariant
 import com.ljyh.mei.ui.navigation.MeiloXPinnedListPage
 import com.ljyh.mei.ui.screen.Screen
+import com.ljyh.mei.utils.lyric.sourceOrder
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
@@ -44,135 +48,110 @@ internal fun LyricsMatchingSection(
 ) {
     val navController = LocalNavController.current
     val settings by viewModel.settings.collectAsState()
-    val currentSourceLabel = stringResource(R.string.lyric_variant_current_source)
+    val sources by viewModel.sources.collectAsState()
+    val names = sources.associate { it.providerId to it.displayName }
+    val available = sources.filterNot { it.providerId in settings.sourceOverrides }
+    val configured = settings.sourceOverrides.keys.sortedBy { names[it] ?: it }
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    fun edit(id: String) {
+        Screen.LyricSourceRulesSettings.navigate(navController) { addPath(android.net.Uri.encode(id)) }
+    }
     Column {
-        GlasmioSectionTitle(
-            stringResource(R.string.lyric_matching_global_order),
-            Modifier.semantics { heading() },
-        )
-        GlasmioReorderableGroup(
-            items = settings.globalOrder,
-            onReorder = viewModel::setGlobalOrder,
-            dragHandleContentDescription = stringResource(R.string.reorder_drag_handle),
-            moveUpLabel = stringResource(R.string.move_up),
-            moveDownLabel = stringResource(R.string.move_down),
-        ) { variant ->
-            Text(
-                lyricVariantLabel(variant, currentSourceLabel),
-                modifier = Modifier.weight(1f),
-            )
-        }
-        GlasmioGroupedTableFooter(stringResource(R.string.lyric_matching_global_hint))
+        GlasmioSectionTitle(stringResource(R.string.lyric_matching_title), Modifier.semantics { heading() })
         GlasmioGroupedList {
-            GlasmioListRow(
-                title = stringResource(R.string.lyric_matching_reset_order),
-                systemName = "arrow.counterclockwise",
-                showTopSeparator = false,
-                onClick = viewModel::resetGlobalOrder,
-            )
-            GlasmioListRow(
-                title = stringResource(R.string.lyric_matching_source_rules),
-                subtitle = if (settings.sourceOverrides.isEmpty()) {
-                    stringResource(R.string.lyric_matching_source_rules_none)
-                } else {
-                    stringResource(R.string.lyric_matching_source_rules_added, settings.sourceOverrides.size)
-                },
-                systemName = "list.bullet",
-                showDisclosure = true,
-                onClick = { Screen.LyricSourceRulesSettings.navigate(navController) },
-            )
+            configured.forEachIndexed { index, id ->
+                GlasmioListRow(
+                    title = names[id] ?: id,
+                    systemName = "music.note",
+                    showTopSeparator = index > 0,
+                    showDisclosure = true,
+                    onClick = { edit(id) },
+                )
+            }
+            if (available.isNotEmpty() || configured.isEmpty()) {
+                GlasmioListRow(
+                    title = stringResource(R.string.lyric_matching_add_source_rule),
+                    systemName = "plus.circle",
+                    showTopSeparator = configured.isNotEmpty(),
+                    enabled = available.isNotEmpty(),
+                    onClick = { showPicker = true },
+                )
+            }
+        }
+        GlasmioGroupedTableFooter(stringResource(R.string.lyric_matching_auto_hint))
+    }
+    if (showPicker && available.isNotEmpty()) {
+        SourceRulePickerSheet(available, { showPicker = false }) {
+            showPicker = false
+            edit(it)
         }
     }
 }
 
 @Composable
-fun LyricSourceRulesSettings() {
+fun LyricSourceRulesSettings(providerId: String) {
     val viewModel: LyricPrioritySettingsViewModel = hiltViewModel()
     val navController = LocalNavController.current
-    val insets = LocalPlayerAwareWindowInsets.current.asPaddingValues()
     val settings by viewModel.settings.collectAsState()
     val sources by viewModel.sources.collectAsState()
-    var showPicker by rememberSaveable { mutableStateOf(false) }
-
-    val providerNames = sources.associate { it.providerId to it.displayName }
-    val availableSources = sources.filter { it.providerId !in settings.sourceOverrides }
-    val rules = settings.sourceOverrides.entries
-        .map { it.key to it.value }
-        .sortedBy { providerNames[it.first] ?: it.first }
-
+    val name = sources.firstOrNull { it.providerId == providerId }?.displayName ?: providerId
+    val saved = settings.orderFor(providerId)
+    val order = saved ?: sourceOrder(providerId)
+    var confirming by rememberSaveable(providerId) { mutableStateOf(false) }
+    var restoring by rememberSaveable(providerId) { mutableStateOf(false) }
+    LaunchedEffect(restoring, saved) {
+        if (restoring && saved == null) navController.navigateUp()
+    }
     MeiloXPinnedListPage(
-        title = stringResource(R.string.lyric_matching_source_rules),
+        title = name,
         onNavigateBack = navController::navigateUp,
-        bottomPadding = insets.calculateBottomPadding(),
+        bottomPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding(),
     ) {
+        item {
+            Column {
+                GlasmioSectionTitle(stringResource(R.string.lyric_matching_order), Modifier.semantics { heading() })
+                GlasmioReorderableGroup(
+                    items = order,
+                    onReorder = { viewModel.setSourceOrder(providerId, it) },
+                    dragHandleContentDescription = stringResource(R.string.reorder_drag_handle),
+                    moveUpLabel = stringResource(R.string.move_up),
+                    moveDownLabel = stringResource(R.string.move_down),
+                ) { variant ->
+                    Text(lyricVariantLabel(variant, name), modifier = Modifier.weight(1f))
+                }
+                GlasmioGroupedTableFooter(stringResource(R.string.lyric_matching_order_hint))
+            }
+        }
         item {
             GlasmioGroupedList {
                 GlasmioListRow(
-                    title = stringResource(R.string.lyric_matching_add_source_rule),
-                    subtitle = if (availableSources.isNotEmpty()) {
-                        stringResource(R.string.lyric_matching_add_source_rule_hint)
-                    } else {
-                        stringResource(R.string.lyric_matching_add_source_rule_unavailable)
-                    },
-                    systemName = "plus.circle",
+                    title = stringResource(if (saved == null) R.string.lyric_matching_apply else R.string.lyric_matching_reset),
+                    systemName = if (saved == null) "checkmark" else "arrow.counterclockwise",
                     showTopSeparator = false,
                     showDisclosure = false,
-                    enabled = availableSources.isNotEmpty(),
-                    onClick = { showPicker = true },
+                    enabled = !restoring,
+                    onClick = {
+                        if (saved == null) viewModel.setSourceOrder(providerId, order) else confirming = true
+                    },
                 )
             }
         }
-        if (rules.isEmpty()) {
-            item {
-                GlasmioGroupedTableFooter(stringResource(R.string.lyric_matching_source_rules_none))
-            }
-        }
-        rules.forEach { (providerId, order) ->
-            val sourceName = providerNames[providerId] ?: providerId
-            item(key = "lyric-rule:$providerId") {
-                Column {
-                    GlasmioSectionTitle(
-                        sourceName,
-                        Modifier.semantics { heading() },
-                    )
-                    GlasmioReorderableGroup(
-                        items = order,
-                        onReorder = { reordered -> viewModel.setSourceOrder(providerId, reordered) },
-                        dragHandleContentDescription = stringResource(R.string.reorder_drag_handle),
-                        moveUpLabel = stringResource(R.string.move_up),
-                        moveDownLabel = stringResource(R.string.move_down),
-                    ) { variant ->
-                        Text(
-                            lyricVariantLabel(variant, sourceName),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    GlasmioGroupedTableFooter(stringResource(R.string.lyric_matching_source_rule_hint))
-                }
-            }
-            item(key = "lyric-rule-remove:$providerId") {
-                GlasmioGroupedList {
-                    GlasmioListRow(
-                        title = stringResource(R.string.lyric_matching_remove_rule),
-                        subtitle = stringResource(R.string.lyric_matching_remove_rule_hint),
-                        systemName = "trash",
-                        showTopSeparator = false,
-                        showDisclosure = false,
-                        onClick = { viewModel.removeSourceRule(providerId) },
-                    )
-                }
-            }
-        }
-        item {
-            GlasmioGroupedTableFooter(stringResource(R.string.lyric_matching_manual_priority_hint))
-        }
     }
-
-    if (showPicker && availableSources.isNotEmpty()) {
-        SourceRulePickerSheet(
-            sources = availableSources,
-            onDismiss = { showPicker = false },
-            onSelect = viewModel::addSourceRule,
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.lyric_matching_reset)) },
+            text = { Text(stringResource(R.string.lyric_matching_reset_hint, name)) },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    restoring = true
+                    viewModel.removeSourceRule(providerId)
+                }) { Text(stringResource(R.string.confirm)) }
+            },
         )
     }
 }

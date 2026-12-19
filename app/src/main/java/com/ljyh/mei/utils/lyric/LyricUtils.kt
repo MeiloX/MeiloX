@@ -33,7 +33,7 @@ internal fun selectLyricUpdate(
     alignmentFinished: Boolean,
     durationMs: Long = 0,
     nativeSource: LyricSource? = null,
-    priorityOrder: List<LyricVariant> = LyricVariant.DefaultPriorityOrder,
+    priorityOrder: List<LyricVariant>? = null,
 ): LyricData {
     if (candidate == current) return current
     val currentQuality = current.lyricQuality(durationMs, nativeSource)
@@ -61,7 +61,7 @@ internal fun selectPreferredLyricUpdate(
     preferredVariant: LyricVariant? = null,
     durationMs: Long = 0,
     nativeSource: LyricSource? = null,
-    priorityOrder: List<LyricVariant> = LyricVariant.DefaultPriorityOrder,
+    priorityOrder: List<LyricVariant>? = null,
 ): LyricData {
     val previous = current.takeIf {
         it.source == LyricSource.Loading || it.source == LyricSource.Empty ||
@@ -115,7 +115,7 @@ fun mergeLyrics(
     isPureMusic: Boolean = false,
     durationMs: Long = 0,
     nativeSource: LyricSource? = null,
-    priorityOrder: List<LyricVariant> = LyricVariant.DefaultPriorityOrder,
+    priorityOrder: List<LyricVariant>? = null,
 ): LyricData = selectAutomaticLyric(buildLyricVariants(sources, isPureMusic), durationMs, nativeSource, priorityOrder)
     ?: createDefaultLyricData(
         if (isPureMusic) "纯音乐，请欣赏" else "没有歌词",

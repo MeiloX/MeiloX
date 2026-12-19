@@ -257,8 +257,8 @@ fun NavGraphBuilder.navigationBuilder(
         LyricsSettings()
     }
 
-    composable(Screen.LyricSourceRulesSettings.route) {
-        LyricSourceRulesSettings()
+    composable("${Screen.LyricSourceRulesSettings.route}/{providerId}") {
+        it.arguments?.getString("providerId")?.let { id -> LyricSourceRulesSettings(id) }
     }
 
     composable(Screen.ContentSettings.route) {
@@ -548,7 +548,8 @@ fun navigationEntry(
         path == Screen.GeneralSettings.route -> GeneralSettings()
         path == Screen.LocalMcpSettings.route -> LocalMcpSettings()
         path == Screen.LyricsSettings.route -> LyricsSettings()
-        path == Screen.LyricSourceRulesSettings.route -> LyricSourceRulesSettings()
+        path.startsWith("${Screen.LyricSourceRulesSettings.route}/") ->
+            LyricSourceRulesSettings(android.net.Uri.decode(path.substringAfterLast('/')))
         path == Screen.ContentSettings.route -> ContentsSetting()
         path == Screen.PlaySettings.route -> PlaySetting()
         path == Screen.EqualizerSettings.route -> EqualizerSettings()

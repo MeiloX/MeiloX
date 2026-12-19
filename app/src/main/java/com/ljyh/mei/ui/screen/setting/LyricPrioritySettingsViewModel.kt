@@ -3,6 +3,7 @@ package com.ljyh.mei.ui.screen.setting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ljyh.mei.source.api.MusicProvider
+import com.ljyh.mei.source.api.SourceCapability
 import com.ljyh.mei.source.core.ProviderRegistry
 import com.ljyh.mei.ui.model.LyricVariant
 import com.ljyh.mei.utils.lyric.LyricPrioritySettingsStore
@@ -31,18 +32,6 @@ class LyricPrioritySettingsViewModel @Inject constructor(
             toLyricSourceOptions(registry.providers.value),
         )
 
-    fun setGlobalOrder(order: List<LyricVariant>) {
-        viewModelScope.launch { store.setGlobalOrder(order) }
-    }
-
-    fun resetGlobalOrder() {
-        viewModelScope.launch { store.resetGlobalOrder() }
-    }
-
-    fun addSourceRule(providerId: String) {
-        viewModelScope.launch { store.addSourceRule(providerId) }
-    }
-
     fun setSourceOrder(providerId: String, order: List<LyricVariant>) {
         viewModelScope.launch { store.setSourceOrder(providerId, order) }
     }
@@ -53,6 +42,6 @@ class LyricPrioritySettingsViewModel @Inject constructor(
 }
 
 private fun toLyricSourceOptions(providers: List<MusicProvider>): List<LyricSourceOption> =
-    providers.map { provider ->
+    providers.filter { SourceCapability.PLAYBACK in it.capabilities }.map { provider ->
         LyricSourceOption(provider.id, provider.displayName.ifBlank { provider.id })
     }.distinctBy(LyricSourceOption::providerId)

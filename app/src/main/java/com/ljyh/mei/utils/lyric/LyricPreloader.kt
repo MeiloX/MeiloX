@@ -126,7 +126,8 @@ class LyricPreloader @Inject constructor(
             }
             val providerDeferred = async {
                 if ((preferredSource == null || preferredSource == LyricSource.Provider) &&
-                    metadata.trackRef.providerId !in setOf(ProviderIds.NETEASE, ProviderIds.LOCAL)
+                    metadata.trackRef.providerId !in setOf(ProviderIds.NETEASE, ProviderIds.LOCAL) &&
+                    (metadata.trackRef.providerId != "qqmusic" || preferredSource == LyricSource.Provider)
                 ) {
                     sourceOrNull("provider lyrics", timeout) { sourceRouter.lyrics(metadata.trackRef) }
                 } else null

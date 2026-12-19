@@ -326,8 +326,10 @@ class LyricUpdateSelectionTest {
             LyricVariant.ProviderLrc,
         )
 
-        assertSame(netEase, selectAutomaticLyric(listOf(netEase, translatedQq), 20_000, netEase.source))
-        assertSame(netEase, selectLyricUpdate(netEase, translatedQq, false, false, 20_000, netEase.source))
+        assertSame(translatedQq, selectAutomaticLyric(listOf(netEase, translatedQq), 20_000, netEase.source))
+        assertSame(netEase, selectAutomaticLyric(listOf(netEase, translatedQq), 20_000, netEase.source,
+            LyricVariant.DefaultPriorityOrder))
+        assertSame(translatedQq, selectLyricUpdate(netEase, translatedQq, false, false, 20_000, netEase.source))
         assertSame(
             translatedQq,
             selectAutomaticLyric(
@@ -752,8 +754,8 @@ class LyricUpdateSelectionTest {
         val provider = qqLyrics().copy(source = LyricSource.Provider)
         val netease = provider.copy(source = LyricSource.NetEaseCloudMusic)
 
-        assertSame(netease, selectAutomaticLyric(listOf(provider, netease), 30_000, LyricSource.Provider))
-        assertSame(netease, selectAutomaticLyric(listOf(netease, provider), 30_000, LyricSource.Provider))
+        assertSame(provider, selectAutomaticLyric(listOf(provider, netease), 30_000, LyricSource.Provider))
+        assertSame(provider, selectAutomaticLyric(listOf(netease, provider), 30_000, LyricSource.Provider))
 
         val providerFirst = listOf(
             LyricVariant.ProviderQrc,

@@ -5,7 +5,7 @@ import androidx.datastore.preferences.core.edit
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.ljyh.mei.constants.LyricSourceVariantOverridesKey
-import com.ljyh.mei.constants.LyricVariantOrderKey
+import com.ljyh.mei.source.api.ProviderIds
 import com.ljyh.mei.ui.model.LyricVariant
 import com.ljyh.mei.utils.dataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -21,11 +21,24 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 data class LyricPrioritySettingsState(
-    val globalOrder: List<LyricVariant> = LyricVariant.DefaultPriorityOrder,
     val sourceOverrides: Map<String, List<LyricVariant>> = emptyMap(),
 ) {
-    fun orderFor(providerId: String?): List<LyricVariant> =
-        providerId?.let(sourceOverrides::get) ?: globalOrder
+    fun orderFor(providerId: String?): List<LyricVariant>? =
+        providerId?.let { id -> sourceOverrides[id]?.let { sourceOrder(id, it) } }
+}
+
+internal fun sourceOrder(providerId: String, saved: List<LyricVariant>? = null): List<LyricVariant> {
+    val defaults = LyricVariant.DefaultPriorityOrder
+    val order = saved ?: when (providerId) {
+        ProviderIds.NETEASE -> defaults
+        "qqmusic" -> listOf(LyricVariant.QqQrc, LyricVariant.AppleMusic, LyricVariant.NeteaseYrc,
+            LyricVariant.QqLrc, LyricVariant.NeteaseLrc)
+        else -> listOf(LyricVariant.ProviderQrc, LyricVariant.AppleMusic, LyricVariant.NeteaseYrc,
+            LyricVariant.QqQrc, LyricVariant.ProviderLrc, LyricVariant.NeteaseLrc, LyricVariant.QqLrc)
+    }
+    return if (providerId == ProviderIds.NETEASE || providerId == "qqmusic" || providerId == ProviderIds.LOCAL) {
+        order.filterNot { it == LyricVariant.ProviderQrc || it == LyricVariant.ProviderLrc }
+    } else order
 }
 
 internal fun normalizeLyricVariantOrder(
@@ -54,12 +67,12 @@ internal fun encodeLyricVariantOrder(order: List<LyricVariant>): String =
     normalizeLyricVariantOrder(order).joinToString(",") { it.name }
 
 private val lyricPriorityGson = Gson()
-private val lyricVariantOverrideType = object : TypeToken<Map<String, List<String>>>() {}.type
+private val lyricVariantOverrideType = object : TypeToken<Map<String, List<String>?>>() {}.type
 
 internal fun decodeLyricVariantOverrides(value: String?): Map<String, List<LyricVariant>> {
     if (value.isNullOrBlank()) return emptyMap()
     val decoded = runCatching {
-        lyricPriorityGson.fromJson<Map<String, List<String>>>(value, lyricVariantOverrideType)
+        lyricPriorityGson.fromJson<Map<String, List<String>?>>(value, lyricVariantOverrideType)
     }.getOrNull() ?: return emptyMap()
     return buildMap {
         decoded.forEach { (providerId, names) ->
@@ -68,7 +81,7 @@ internal fun decodeLyricVariantOverrides(value: String?): Map<String, List<Lyric
             val values = names.mapNotNull { name ->
                 LyricVariant.entries.firstOrNull { it.name == name }
             }
-            put(id, normalizeLyricVariantOrder(values))
+            if (values.isNotEmpty()) put(id, normalizeLyricVariantOrder(values))
         }
     }
 }
@@ -87,37 +100,15 @@ class LyricPrioritySettingsStore @Inject constructor(
     val settings: StateFlow<LyricPrioritySettingsState> = context.dataStore.data
         .map { preferences ->
             LyricPrioritySettingsState(
-                globalOrder = decodeLyricVariantOrder(preferences[LyricVariantOrderKey]),
                 sourceOverrides = decodeLyricVariantOverrides(preferences[LyricSourceVariantOverridesKey]),
             )
         }
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, LyricPrioritySettingsState())
 
-    suspend fun setGlobalOrder(order: List<LyricVariant>) {
-        val encoded = encodeLyricVariantOrder(order)
-        context.dataStore.edit { it[LyricVariantOrderKey] = encoded }
-    }
-
-    suspend fun resetGlobalOrder() {
-        context.dataStore.edit { it.remove(LyricVariantOrderKey) }
-    }
-
-    suspend fun addSourceRule(providerId: String) {
-        if (providerId.isBlank()) return
-        context.dataStore.edit { preferences ->
-            val overrides = decodeLyricVariantOverrides(preferences[LyricSourceVariantOverridesKey])
-            if (providerId in overrides) return@edit
-            val global = decodeLyricVariantOrder(preferences[LyricVariantOrderKey])
-            preferences[LyricSourceVariantOverridesKey] =
-                encodeLyricVariantOverrides(overrides + (providerId to global))
-        }
-    }
-
     suspend fun setSourceOrder(providerId: String, order: List<LyricVariant>) {
         context.dataStore.edit { preferences ->
             val overrides = decodeLyricVariantOverrides(preferences[LyricSourceVariantOverridesKey])
-            if (providerId !in overrides) return@edit
             preferences[LyricSourceVariantOverridesKey] =
                 encodeLyricVariantOverrides(overrides + (providerId to order))
         }
