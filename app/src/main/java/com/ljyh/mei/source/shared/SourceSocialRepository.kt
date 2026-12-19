@@ -182,7 +182,7 @@ internal suspend fun BoundSourceFeatures.shareResourceLink(resource: SourceShare
 
 internal fun parseSourceContact(providerId: String, value: JsonElement): SourceMessageContact {
     val row = value.featureObject()
-    return SourceMessageContact(providerId, row.featureText("id")!!, row.featureText("nickname", maximum = 1000)!!,
+    return SourceMessageContact(providerId, row.featureText("id")!!, row.accountNickname("nickname", 1000),
         row.featureText("avatarUrl", true, 8192), row.featureText("signature", true, 10000), row.featureText("remarkName", true, 1000),
         row.featureText("avatarBadgeUrl", true, 8192))
 }

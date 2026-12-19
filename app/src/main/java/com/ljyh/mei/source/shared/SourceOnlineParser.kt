@@ -115,7 +115,7 @@ internal class SourceOnlineParser(val providerId: String, private val instanceId
         p.text("radioId"), p.text("radioName"), host(p.get("host")), p.optional("mainSongId"), providerId,
     ) }
     private fun host(value: JsonElement?): OnlinePodcastHost? = value?.takeUnless { it.isJsonNull }?.featureObject()?.let {
-        OnlinePodcastHost(it.text("id"), it.text("nickname"), it.optional("avatarUrl"))
+        OnlinePodcastHost(it.text("id"), it.accountNickname("nickname", 2048), it.optional("avatarUrl"))
     }
     fun wiki(value: JsonElement): OnlineSongWiki = value.featureObject().let { p ->
         OnlineSongWiki(decode(p.get("memories") ?: invalidFeature()), decode(p.get("tagGroups") ?: invalidFeature()),
@@ -129,7 +129,7 @@ internal class SourceOnlineParser(val providerId: String, private val instanceId
     }
     fun comment(value: JsonElement): OnlineComment = value.featureObject().let { p ->
         val user = p.get("user")?.featureObject() ?: invalidFeature()
-        val author = OnlineCommentUser(user.optional("id") ?: user.text("userId"), user.text("nickname"), user.optional("avatarUrl"))
+        val author = OnlineCommentUser(user.optional("id") ?: user.text("userId"), user.accountNickname("nickname", 2048), user.optional("avatarUrl"))
         val replies = p.get("showFloorComment")?.takeUnless { it.isJsonNull }?.featureObject()?.int("replyCount") ?: p.int("replyCount")
         val voice = p.get("voiceInfo")?.takeIf(JsonElement::isJsonObject)?.asJsonObject
         val duration = sequenceOf(p.get("voiceDurationMillSecond"), voice?.get("durationMs"),

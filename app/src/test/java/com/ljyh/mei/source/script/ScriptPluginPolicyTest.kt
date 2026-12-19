@@ -1915,30 +1915,80 @@ class ScriptPluginPolicyTest {
     }
 
     @Test fun accountNicknamesPreserveUnicodeSpacingAcrossProviders() = runTest {
+        fun assertInvalidResponse(block: () -> Unit) {
+            val error = assertThrows(SourceException::class.java, block)
+            assertEquals(SourceErrorCode.INVALID_RESPONSE, error.code)
+        }
+        suspend fun assertInvalidResponseSuspend(block: suspend () -> Unit) {
+            val error = runCatching { block() }.exceptionOrNull() as? SourceException
+            assertEquals(SourceErrorCode.INVALID_RESPONSE, error?.code)
+        }
         for (provider in listOf("qqmusic", "netease", "kugou", "other")) {
             val instance = ProviderInstanceId("script:$provider:default")
             val parser = ScriptContentParser(provider, 2, emptySet()) { it }
             val online = com.ljyh.mei.source.shared.SourceOnlineParser(provider, instance)
             val value = json("""{"accountId":"one"}""")
             val profile = json("""{"id":"one"}""")
+            assertInvalidResponse { online.profile(profile) }
+            assertInvalidResponseSuspend { parser.account(value, instance, "1") }
             for (nick in listOf("\u00A0".repeat(3), "\u3000", "\u200B", "\u202F", "\u200D", " User ")) {
                 value.addProperty("displayName", nick)
                 profile.addProperty("nickname", nick)
                 assertEquals(nick, online.profile(profile).nickname)
                 assertEquals(nick, parser.account(value, instance, "1").displayName)
+                val comment = json("""{"commentId":"c1","user":{"id":"one"},"time":1,"liked":false,"likedCount":0,"replyCount":0}""").apply {
+                    getAsJsonObject("user").addProperty("nickname", nick)
+                }
+                assertEquals(nick, online.comment(comment).user.nickname)
+                val podcast = json("""{"id":"p1","name":"Show","programCount":1,"host":{"id":"one"}}""").apply {
+                    getAsJsonObject("host").addProperty("nickname", nick)
+                }
+                assertEquals(nick, online.podcast(podcast).host?.nickname)
+                val contact = json("""{"id":"one"}""").apply { addProperty("nickname", nick) }
+                assertEquals(nick, com.ljyh.mei.source.shared.parseSourceContact(provider, contact).nickname)
+                val room = json("""{"id":"r1","creatorId":"one","users":[{"id":"one"}]}""").apply {
+                    getAsJsonArray("users").get(0).asJsonObject.addProperty("nickname", nick)
+                }
+                assertEquals(nick, com.ljyh.mei.source.shared.parseTogetherRoom(room).users.single().nickname)
             }
             for (nick in listOf("", "  ", "\t\n\u000B\u000C\r ", "a\u0000b")) {
                 value.addProperty("displayName", nick)
                 profile.addProperty("nickname", nick)
-                assertThrows(SourceException::class.java) { online.profile(profile) }
-                assertTrue(runCatching { parser.account(value, instance, "1") }.exceptionOrNull() is SourceException)
+                assertInvalidResponse { online.profile(profile) }
+                assertInvalidResponseSuspend { parser.account(value, instance, "1") }
+                val comment = json("""{"commentId":"c1","user":{"id":"one"},"time":1,"liked":false,"likedCount":0,"replyCount":0}""").apply {
+                    getAsJsonObject("user").addProperty("nickname", nick)
+                }
+                assertInvalidResponse { online.comment(comment) }
+                val podcast = json("""{"id":"p1","name":"Show","programCount":1,"host":{"id":"one"}}""").apply {
+                    getAsJsonObject("host").addProperty("nickname", nick)
+                }
+                assertInvalidResponse { online.podcast(podcast) }
+                val contact = json("""{"id":"one"}""").apply { addProperty("nickname", nick) }
+                assertInvalidResponse { com.ljyh.mei.source.shared.parseSourceContact(provider, contact) }
+                val room = json("""{"id":"r1","creatorId":"one","users":[{"id":"one"}]}""").apply {
+                    getAsJsonArray("users").get(0).asJsonObject.addProperty("nickname", nick)
+                }
+                assertInvalidResponse { com.ljyh.mei.source.shared.parseTogetherRoom(room) }
             }
+            value.add("displayName", com.google.gson.JsonNull.INSTANCE)
+            profile.add("nickname", com.google.gson.JsonNull.INSTANCE)
+            assertInvalidResponse { online.profile(profile) }
+            assertInvalidResponseSuspend { parser.account(value, instance, "1") }
+            value.addProperty("displayName", 123)
+            profile.addProperty("nickname", 123)
+            assertInvalidResponse { online.profile(profile) }
+            assertInvalidResponseSuspend { parser.account(value, instance, "1") }
+            value.addProperty("displayName", "a".repeat(1001))
+            profile.addProperty("nickname", "a".repeat(2049))
+            assertInvalidResponse { online.profile(profile) }
+            assertInvalidResponseSuspend { parser.account(value, instance, "1") }
             value.addProperty("displayName", "\u3000")
             value.addProperty("accountId", "\u3000")
-            assertTrue(runCatching { parser.account(value, instance, "1") }.exceptionOrNull() is SourceException)
+            assertInvalidResponseSuspend { parser.account(value, instance, "1") }
             profile.addProperty("nickname", "\u3000")
             profile.addProperty("id", "\u3000")
-            assertThrows(SourceException::class.java) { online.profile(profile) }
+            assertInvalidResponse { online.profile(profile) }
         }
     }
 
