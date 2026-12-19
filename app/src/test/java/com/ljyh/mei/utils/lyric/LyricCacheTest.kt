@@ -195,7 +195,7 @@ class LyricCacheTest {
         val candidates = loadedLyricCandidates(metadata, variants)
         assertEquals(available, candidates.mapNotNull { it.variant }.toSet())
         assertTrue(candidates.all { it.key.contains(metadata.lyricStorageKey()) })
-        assertEquals(LyricSource.QQMusic, mergeLyrics(sources).source)
+        assertEquals(LyricSource.AM, mergeLyrics(sources).source)
         val own = requireNotNull(selectAutomaticLyric(variants.filter { it.source == LyricSource.Provider }))
         assertEquals(LyricSource.Provider, own.source)
         assertEquals(LyricVariant.ProviderLrc, lyricVariantOf(own))

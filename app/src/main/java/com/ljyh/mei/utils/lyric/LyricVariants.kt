@@ -83,6 +83,7 @@ internal fun selectAutomaticLyric(
     variants: List<LyricData>,
     durationMs: Long = 0,
     nativeSource: LyricSource? = null,
+    priorityOrder: List<LyricVariant> = LyricVariant.DefaultPriorityOrder,
 ): LyricData? {
     val measured = variants.mapNotNull { data ->
         data.measureQuality(durationMs, nativeSource)?.let { data to it }
@@ -90,9 +91,47 @@ internal fun selectAutomaticLyric(
     if (measured.isEmpty()) return null
     val peerBestCoverageMs = measured.maxOf { it.second.coverageMs }
     val peerBestSpanMs = measured.maxOf { it.second.vocalSpanMs }
-    return measured.maxByOrNull { (_, metrics) ->
-        metrics.toQuality(peerBestCoverageMs, peerBestSpanMs)
-    }?.first
+    return measured
+        .map { (data, metrics) -> data to metrics.toQuality(peerBestCoverageMs, peerBestSpanMs) }
+        .maxWithOrNull(Comparator { first, second ->
+            compareLyricChoices(first.first, first.second, second.first, second.second, priorityOrder)
+        })
+        ?.first
+}
+
+private fun LyricData.isLineTimedApple(): Boolean =
+    source == LyricSource.AM && !isVerbatim
+
+private fun LyricData.priorityRank(order: List<LyricVariant>): Int {
+    val variant = lyricVariantOf(this) ?: return order.size
+    return order.indexOf(variant).let { if (it < 0) order.size else it }
+}
+
+/**
+ * Priority is the user's channel order once both candidates clear the existing
+ * quality gates. A candidate that covers materially less of the recording is
+ * demoted, and a line-timed Apple Music result does not inherit the top slot
+ * reserved for word-timed TTML. Within one channel the established quality
+ * ordering still decides.
+ */
+internal fun compareLyricChoices(
+    first: LyricData,
+    firstQuality: LyricQuality,
+    second: LyricData,
+    secondQuality: LyricQuality,
+    priorityOrder: List<LyricVariant>,
+): Int {
+    val maxCoverage = maxOf(firstQuality.coverage, secondQuality.coverage)
+    val completenessThreshold = maxCoverage * 68L
+    val firstIncomplete = maxCoverage > 0 && firstQuality.coverage * 100L < completenessThreshold
+    val secondIncomplete = maxCoverage > 0 && secondQuality.coverage * 100L < completenessThreshold
+    if (firstIncomplete != secondIncomplete) return if (firstIncomplete) -1 else 1
+    if (first.isLineTimedApple() && second.isVerbatim) return -1
+    if (second.isLineTimedApple() && first.isVerbatim) return 1
+    val firstRank = first.priorityRank(priorityOrder)
+    val secondRank = second.priorityRank(priorityOrder)
+    if (firstRank != secondRank) return secondRank.compareTo(firstRank)
+    return firstQuality.compareTo(secondQuality)
 }
 
 /** Corroborates a recording using both the vocal text and its absolute cue times. */

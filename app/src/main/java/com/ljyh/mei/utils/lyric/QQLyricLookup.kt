@@ -45,7 +45,7 @@ internal data class QQProbedCandidate(
     val preview: String,
 )
 
-private data class RankedQQLyrics(
+internal data class RankedQQLyrics(
     val lyrics: LyricSourceData.QQMusic,
     val variants: List<LyricData>,
     val quality: LyricQuality,
@@ -59,7 +59,7 @@ private data class RankedQQLyrics(
     )
 }
 
-internal suspend fun LyricRepository.findQQLyrics(
+internal suspend fun LyricRepository.findQQLyricsBuiltIn(
     metadata: MediaMetadata,
     timeoutMillis: Long = DefaultQQLyricTimeoutMillis,
     storedSong: QQSong? = null,
@@ -80,7 +80,7 @@ internal suspend fun LyricRepository.findQQLyrics(
         }
         if (native != null) {
             val nativeDuration = metadata.duration.takeIf { it > 0 } ?: native.duration * 1_000L
-            val nativeMatch = fetchQQLyrics(native, remainingMillis(), nativeDuration)
+            val nativeMatch = fetchQQLyricsBuiltIn(native, remainingMillis(), nativeDuration)
             if (nativeMatch != null) {
                 val hasWords = nativeMatch.variants.any(LyricData::hasWordTiming)
                 if (hasWords) onWordTimingResolved(native.qid)
@@ -185,7 +185,7 @@ private suspend fun LyricRepository.searchAndSelectQQLyrics(
         }
         return storedSong?.takeIf {
             !hasExact && QQLyricMatcher.isStoredSongCompatible(metadata, storedSong)
-        }?.let { fetchQQLyrics(it, remainingMillis(), metadata.duration) }
+        }?.let { fetchQQLyricsBuiltIn(it, remainingMillis(), metadata.duration) }
     }
 
     // Batch-fetch all top candidates in ONE single `musicu.fcg` HTTP round-trip (~140ms).
@@ -276,7 +276,7 @@ private suspend fun LyricRepository.searchAndSelectQQLyrics(
     return storedSong?.takeIf {
         !hasExact && candidates.none { c -> c.id.toString() == storedSong.qid } &&
             QQLyricMatcher.isStoredSongCompatible(metadata, storedSong)
-    }?.let { fetchQQLyrics(it, remainingMillis(), metadata.duration) }
+    }?.let { fetchQQLyricsBuiltIn(it, remainingMillis(), metadata.duration) }
 }
 
 /**
@@ -290,16 +290,28 @@ internal suspend fun LyricRepository.probeQQLyricCandidates(
 ): List<QQProbedCandidate> {
     val target = songs.filter { it.id > 0 }.distinctBy(ItemSong::id).take(MaxSheetProbeCount)
     if (target.isEmpty() || timeoutMillis <= 0L) return emptyList()
-    val fetched = batchFetchCandidates(metadata, target, lineFallbackIds = emptySet(), timeoutMillis = timeoutMillis)
-    return fetched.map { item ->
-        val hasWords = item.lyrics?.variants?.any(LyricData::hasWordTiming) == true
-        QQProbedCandidate(
-            song = item.song,
-            match = item.lyrics?.toMatch(item.song),
-            hasWordTiming = hasWords,
-            preview = item.lyrics?.variants?.firstOrNull()?.let(::lyricPreview).orEmpty(),
-        )
+    val pluginTargets = target.filter { !it.pluginLyricsMid.isNullOrBlank() }
+    val builtInTargets = target.filter { it.pluginLyricsMid.isNullOrBlank() }
+    val pluginProbed = if (pluginTargets.isNotEmpty()) {
+        fetchQQPluginProbedCandidates(metadata, pluginTargets, timeoutMillis)
+    } else {
+        emptyList()
     }
+    val builtInProbed = if (builtInTargets.isNotEmpty()) {
+        batchFetchCandidates(metadata, builtInTargets, lineFallbackIds = emptySet(), timeoutMillis = timeoutMillis)
+            .map { item ->
+                val hasWords = item.lyrics?.variants?.any(LyricData::hasWordTiming) == true
+                QQProbedCandidate(
+                    song = item.song,
+                    match = item.lyrics?.toMatch(item.song),
+                    hasWordTiming = hasWords,
+                    preview = item.lyrics?.variants?.firstOrNull()?.let(::lyricPreview).orEmpty(),
+                )
+            }
+    } else {
+        emptyList()
+    }
+    return pluginProbed + builtInProbed
 }
 
 private data class BatchFetchOutcome(
@@ -373,7 +385,7 @@ private suspend fun LyricRepository.enrichWithLineFallback(
     }
 }
 
-private data class FetchedQQRecording(
+internal data class FetchedQQRecording(
     val recording: ItemSong,
     val song: QQSong,
     val lyrics: RankedQQLyrics,
@@ -397,7 +409,7 @@ private data class CorroboratedQQLyrics(
     val quality: LyricQuality,
 )
 
-private fun selectWithReference(
+internal fun selectWithReference(
     fetched: List<FetchedQQRecording>,
     primaryIds: Set<Long>,
     strictRanked: Boolean,
@@ -568,11 +580,11 @@ internal suspend fun LyricRepository.searchQQLyricCandidates(
     val keywords = QQLyricMatcher.searchKeywords(metadata).take(MaxQQSearchQueries)
     if (keywords.isEmpty()) return Resource.Success(emptyList())
     val results = withTimeoutOrNull(timeoutMillis) { searchNewBatch(keywords) }
-        ?: return Resource.Error("QQ lyric search timed out")
+        ?: return Resource.Error("QQ Music search timed out after ${timeoutMillis}ms")
     return mergeQQSearchResults(results)
 }
 
-internal suspend fun LyricRepository.fetchQQLyrics(
+internal suspend fun LyricRepository.fetchQQLyricsBuiltIn(
     song: QQSong,
     timeoutMillis: Long = DefaultQQLyricTimeoutMillis,
     durationMs: Long = song.duration * 1_000L,
@@ -651,10 +663,17 @@ internal fun Resource<SearchResult>.toQQSearchCandidates(): Resource<List<ItemSo
     is Resource.Success -> {
         val request: SearchResult.Request? = data.request
         val body = request?.data?.body
-        if (data.code != 0L || request == null || request.code != 0L || body == null) {
-            Resource.Error("Invalid QQ lyric search response")
+        val error = when {
+            data.code != 0L -> "QQ Music search failed (code=${data.code})"
+            request == null -> "QQ Music search response is missing request"
+            request.code != 0L -> "QQ Music search failed (request.code=${request.code})"
+            body == null -> "QQ Music search response is missing body"
+            else -> null
+        }
+        if (error != null) {
+            Resource.Error(error)
         } else {
-            val songs = body.itemSong.orEmpty().filterNotNull()
+            val songs = body?.itemSong.orEmpty().filterNotNull()
             val grouped = songs.flatMap { it.grp.orEmpty().filterNotNull() }
             Resource.Success((songs + grouped).filter { it.id > 0 }.distinctBy { it.id })
         }

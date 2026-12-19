@@ -43,6 +43,19 @@ enum class LyricVariant(val source: LyricSource) {
     QqLrc(LyricSource.QQMusic),
     ProviderLrc(LyricSource.Provider),
     ProviderQrc(LyricSource.Provider),
+    ;
+
+    companion object {
+        val DefaultPriorityOrder = listOf(
+            AppleMusic,
+            NeteaseYrc,
+            QqQrc,
+            ProviderQrc,
+            NeteaseLrc,
+            QqLrc,
+            ProviderLrc,
+        )
+    }
 }
 
 sealed class LyricSourceData(val source: LyricSource, val priority: Int) {

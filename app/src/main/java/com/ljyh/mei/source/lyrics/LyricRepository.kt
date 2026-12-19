@@ -14,8 +14,14 @@ import com.ljyh.mei.data.network.QQMusicUApiService
 import com.ljyh.mei.data.network.Resource
 import com.ljyh.mei.playback.readDownloadResponse
 import com.ljyh.mei.source.api.ProviderIds
+import com.ljyh.mei.source.api.ContentType
+import com.ljyh.mei.source.api.PageRequest
 import com.ljyh.mei.source.api.SourceAlbum
 import com.ljyh.mei.source.api.SourceArtist
+import com.ljyh.mei.source.api.SourceCapability
+import com.ljyh.mei.source.api.SourceItem
+import com.ljyh.mei.source.api.SourceLyrics
+import com.ljyh.mei.source.api.SourcePage
 import com.ljyh.mei.source.api.Track
 import com.ljyh.mei.source.api.TrackRef
 import com.ljyh.mei.source.core.SourceFeatureClient
@@ -105,6 +111,22 @@ class LyricRepository @Inject constructor(
         val response = request(Request.Builder().url(url).header("Referer", "https://y.qq.com/").build())
         return if (response is Resource.Success) parseNativeQQSong(response.data, metadata) else null
     }
+
+    internal fun qqPluginReady(): Boolean =
+        sourceRouter.registry.provider("qqmusic") != null
+
+    internal fun qqPluginSearchAvailable(): Boolean =
+        qqPluginReady() && sourceRouter.searchTypes("qqmusic").contains(ContentType.TRACK)
+
+    internal fun qqPluginLyricsAvailable(): Boolean =
+        qqPluginReady() &&
+            SourceCapability.LYRICS in (sourceRouter.registry.provider("qqmusic")?.capabilities.orEmpty())
+
+    internal suspend fun searchQQPlugin(query: String): SourcePage<SourceItem> =
+        sourceRouter.search("qqmusic", query, ContentType.TRACK, PageRequest(limit = 20))
+
+    internal suspend fun fetchQQPluginLyrics(ref: TrackRef): SourceLyrics? =
+        sourceRouter.lyrics(ref)
 
     /** Foreign numeric IDs are never sent to a lyric service as NetEase IDs. */
     suspend fun neteaseId(metadata: MediaMetadata): String? {
