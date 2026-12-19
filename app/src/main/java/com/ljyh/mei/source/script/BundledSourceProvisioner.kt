@@ -22,8 +22,8 @@ import kotlinx.coroutines.flow.first
 /** Only these bundled, pinned bytes may receive the former built-in source's credentials. */
 internal object BundledSourceProvisioner {
     const val NETEASE_ID = "org.meilox.source.netease"
-    const val NETEASE_MARKET_PACKAGE_PATH = "bundled/0.1.26/netease.meisource"
-    const val NETEASE_SHA256 = "4c05b4c940185ff7ba603a782d33531f5b63189b1fb23e4f2bb59e27d213f347"
+    const val NETEASE_MARKET_PACKAGE_PATH = "bundled/0.1.28/netease.meisource"
+    const val NETEASE_SHA256 = "c7cf0898851a8bb5d3deb6c35b43ac51e9457981bfd5121e4080e244cde5ae98"
     private const val MARKER = ".netease-default-v1"
     private const val JOURNAL = ".netease-bundle-transaction"
     private const val BACKUP = ".netease-bundle-backup"
