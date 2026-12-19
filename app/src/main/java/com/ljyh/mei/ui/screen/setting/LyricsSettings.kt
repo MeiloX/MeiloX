@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.ljyh.mei.R
 import com.ljyh.mei.constants.SystemLyricsEnabledKey
 import com.ljyh.mei.constants.BluetoothLyricsEnabledKey
@@ -56,6 +57,7 @@ import kotlin.math.roundToInt
 @Composable
 fun LyricsSettings() {
     val navController = LocalNavController.current
+    val priorityViewModel: LyricPrioritySettingsViewModel = hiltViewModel()
     val insets = LocalPlayerAwareWindowInsets.current.asPaddingValues()
     val (translation, onTranslation) = rememberPreference(LyricTranslationEnabledKey, true)
     val (romanization, onRomanization) = rememberPreference(LyricRomanizationEnabledKey, true)
@@ -137,6 +139,9 @@ fun LyricsSettings() {
                     )
                 }
             }
+        }
+        item {
+            LyricsMatchingSection(priorityViewModel)
         }
     }
 }

@@ -15,6 +15,7 @@ data class LyricData(
     @Transient internal val privateSession: BoundSourceFeatures? = null,
     @Transient internal val qqSongId: String? = null,
     @Transient internal val isTimelineVerifiedWordFallback: Boolean = false,
+    @Transient internal val fromQQPlugin: Boolean = false,
 )
 
 
@@ -43,6 +44,19 @@ enum class LyricVariant(val source: LyricSource) {
     QqLrc(LyricSource.QQMusic),
     ProviderLrc(LyricSource.Provider),
     ProviderQrc(LyricSource.Provider),
+    ;
+
+    companion object {
+        val DefaultPriorityOrder = listOf(
+            AppleMusic,
+            NeteaseYrc,
+            QqQrc,
+            ProviderQrc,
+            NeteaseLrc,
+            QqLrc,
+            ProviderLrc,
+        )
+    }
 }
 
 sealed class LyricSourceData(val source: LyricSource, val priority: Int) {

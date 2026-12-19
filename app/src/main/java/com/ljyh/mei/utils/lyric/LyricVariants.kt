@@ -83,16 +83,71 @@ internal fun selectAutomaticLyric(
     variants: List<LyricData>,
     durationMs: Long = 0,
     nativeSource: LyricSource? = null,
+    priorityOrder: List<LyricVariant>? = null,
 ): LyricData? {
-    val measured = variants.mapNotNull { data ->
+    val eligible = if (priorityOrder == null || nativeSource == null) variants else {
+        val reference = variants.filter { it.source == nativeSource && it.hasUsableNativeLyricTimeline() }
+            .minByOrNull { it.isVerbatim }
+        if (reference == null) variants else variants.filterNot {
+            it.source != nativeSource && it.conflictsWithNativeTimeline(reference)
+        }
+    }
+    val measured = eligible.mapNotNull { data ->
         data.measureQuality(durationMs, nativeSource)?.let { data to it }
     }
     if (measured.isEmpty()) return null
     val peerBestCoverageMs = measured.maxOf { it.second.coverageMs }
     val peerBestSpanMs = measured.maxOf { it.second.vocalSpanMs }
-    return measured.maxByOrNull { (_, metrics) ->
-        metrics.toQuality(peerBestCoverageMs, peerBestSpanMs)
-    }?.first
+    return measured
+        .map { (data, metrics) -> data to metrics.toQuality(peerBestCoverageMs, peerBestSpanMs) }
+        .maxWithOrNull(Comparator { first, second ->
+            compareLyricChoices(first.first, first.second, second.first, second.second,
+                priorityOrder, peerBestCoverageMs)
+        })
+        ?.first
+}
+
+// Missing translations or a different outro do not establish a conflict.
+// Only compare unambiguous lines shared by both recordings, after any QQ offset correction.
+private fun LyricData.conflictsWithNativeTimeline(reference: LyricData): Boolean {
+    fun anchors(data: LyricData) = LyricTimelineAligner.extractCues(data)
+        .filter { it.singleText != null }
+        .groupBy { it.singleText }
+        .mapNotNull { (text, lines) -> lines.singleOrNull()?.let { text to it.start } }
+        .toMap()
+    val original = anchors(reference)
+    val offsets = anchors(this).mapNotNull { (text, start) ->
+        original[text]?.let { it to (start.toLong() - it) }
+    }
+    if (offsets.size < 6 || offsets.maxOf { it.first } - offsets.minOf { it.first } < 20_000) return false
+    return maxOf(offsets.count { it.second >= 1_500 }, offsets.count { it.second <= -1_500 }) * 5 >= offsets.size * 4
+}
+
+private fun LyricData.priorityRank(order: List<LyricVariant>): Int {
+    val variant = lyricVariantOf(this) ?: return order.size
+    return order.indexOf(variant).let { if (it < 0) order.size else it }
+}
+
+// All comparisons in one selection must share the same completeness threshold.
+internal fun compareLyricChoices(
+    first: LyricData,
+    firstQuality: LyricQuality,
+    second: LyricData,
+    secondQuality: LyricQuality,
+    priorityOrder: List<LyricVariant>?,
+    bestCoverage: Long = maxOf(firstQuality.coverageMs, secondQuality.coverageMs),
+): Int {
+    if (priorityOrder == null) return firstQuality.compareTo(secondQuality)
+    fun tier(data: LyricData, quality: LyricQuality): Int = when {
+        quality.coverageMs * 100L < bestCoverage * 68L -> 0
+        data.source == LyricSource.AM && !data.isVerbatim -> 1
+        data.isVerbatim && !data.hasWordTiming() -> 1
+        else -> 2
+    }
+    val completeness = tier(first, firstQuality).compareTo(tier(second, secondQuality))
+    if (completeness != 0) return completeness
+    val byOrder = second.priorityRank(priorityOrder).compareTo(first.priorityRank(priorityOrder))
+    return if (byOrder != 0) byOrder else firstQuality.compareTo(secondQuality)
 }
 
 /** Corroborates a recording using both the vocal text and its absolute cue times. */
@@ -128,6 +183,7 @@ internal data class LyricQuality(
     val matchesNativeSource: Boolean,
     val sourcePriority: Int,
     val hasSubstantialWordTiming: Boolean,
+    val coverageMs: Long = coverage.toLong(),
 ) : Comparable<LyricQuality> {
     override fun compareTo(other: LyricQuality): Int =
         compareValuesBy(
@@ -197,6 +253,7 @@ private data class LyricQualityMetrics(
             matchesNativeSource = matchesNativeSource,
             sourcePriority = sourcePriority,
             hasSubstantialWordTiming = substantial,
+            coverageMs = coverageMs,
         )
     }
 }

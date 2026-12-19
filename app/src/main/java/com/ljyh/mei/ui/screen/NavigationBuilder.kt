@@ -46,6 +46,7 @@ import com.ljyh.mei.ui.screen.setting.LocalMcpSettings
 import com.ljyh.mei.ui.screen.setting.PlaySetting
 import com.ljyh.mei.ui.screen.setting.EqualizerSettings
 import com.ljyh.mei.ui.screen.setting.LyricsSettings
+import com.ljyh.mei.ui.screen.setting.LyricSourceRulesSettings
 import com.ljyh.mei.ui.screen.setting.SettingScreen
 import com.ljyh.mei.ui.screen.log.LogScreen
 import com.ljyh.mei.ui.screen.comment.CommentTarget
@@ -254,6 +255,10 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable(Screen.LyricsSettings.route) {
         LyricsSettings()
+    }
+
+    composable("${Screen.LyricSourceRulesSettings.route}/{providerId}") {
+        it.arguments?.getString("providerId")?.let { id -> LyricSourceRulesSettings(id) }
     }
 
     composable(Screen.ContentSettings.route) {
@@ -543,6 +548,8 @@ fun navigationEntry(
         path == Screen.GeneralSettings.route -> GeneralSettings()
         path == Screen.LocalMcpSettings.route -> LocalMcpSettings()
         path == Screen.LyricsSettings.route -> LyricsSettings()
+        path.startsWith("${Screen.LyricSourceRulesSettings.route}/") ->
+            LyricSourceRulesSettings(android.net.Uri.decode(path.substringAfterLast('/')))
         path == Screen.ContentSettings.route -> ContentsSetting()
         path == Screen.PlaySettings.route -> PlaySetting()
         path == Screen.EqualizerSettings.route -> EqualizerSettings()

@@ -30,6 +30,7 @@ import com.ljyh.mei.ui.model.LyricSource
 import com.ljyh.mei.ui.model.LyricSourceData
 import com.ljyh.mei.ui.model.LyricVariant
 import com.ljyh.mei.utils.dataStore
+import com.ljyh.mei.source.api.AccountRevisionCapability
 import com.ljyh.mei.source.api.ProviderIds
 import com.ljyh.mei.source.api.TrackRefCodec
 import com.ljyh.mei.source.core.BoundSourceFeatures
@@ -55,6 +56,7 @@ class LyricManager @Inject constructor(
     private val preloader: LyricPreloader,
     @ApplicationContext private val context: Context,
     private val sourceRouter: SourceRouter,
+    private val prioritySettingsStore: LyricPrioritySettingsStore,
 ) {
 
     private val TAG = "LyricManager"
@@ -148,6 +150,7 @@ class LyricManager @Inject constructor(
         val apple: Resource<PreparedLyrics> = Resource.Loading,
         val provider: Resource<PreparedLyrics> = Resource.Loading,
         val qqIdentityConflict: Boolean = false,
+        val ruleRevision: Long = 0,
     ) {
         val neteaseLyric: Lyric?
             get() = ((netease as? Resource.Success)?.data?.raw as? LyricSourceData.NetEase)?.lyric
@@ -156,6 +159,45 @@ class LyricManager @Inject constructor(
     private val sourceResults = MutableStateFlow(SourceResults())
 
     init {
+        scope.launch {
+            // A QQ account change invalidates in-flight results and the open search sheet.
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+            sourceRouter.registry.providers.map { providers ->
+                providers.firstOrNull { it.id == "qqmusic" }
+            }.distinctUntilChanged().transformLatest { provider ->
+                val revisions = (provider as? AccountRevisionCapability)?.accountRevision ?: flowOf(null)
+                revisions.collect { emit(provider to it) }
+            }.distinctUntilChanged().drop(1).collect {
+                preloadJob?.cancel()
+                lyricCache.update { cache -> cache.filterValues { !it.fromQQPlugin } }
+                val metadata = lastMetadata ?: return@collect
+                if (currentSongId == null) return@collect
+                searchJob?.cancel()
+                searchJob = null
+                loadLyrics(metadata, forceReload = true)
+            }
+        }
+        scope.launch {
+            var previous: LyricPrioritySettingsState? = null
+            prioritySettingsStore.settings.collect { settings ->
+                val prior = previous
+                previous = settings
+                val id = lastMetadata?.trackRef?.providerId
+                val currentRuleChanged = id != null && prior?.orderFor(id) != settings.orderFor(id)
+                if (prior != null && prior != settings) {
+                    preloadJob?.cancel()
+                    lyricCache.update { cache ->
+                        val activeId = currentSongId
+                        if (activeId != null && !currentRuleChanged) {
+                            cache[activeId]?.let { mapOf(activeId to it) }.orEmpty()
+                        } else emptyMap()
+                    }
+                }
+                if (currentRuleChanged) {
+                    sourceResults.update { it.copy(ruleRevision = it.ruleRevision + 1) }
+                }
+            }
+        }
         scope.launch {
             sourceResults.collectLatest { results ->
                 try {
@@ -253,6 +295,7 @@ class LyricManager @Inject constructor(
                             sourcesFinished = false, alignmentFinished = false,
                             preferredVariant = preferredVariant,
                             durationMs = metadata.duration, nativeSource = metadata.nativeLyricSource(),
+                            priorityOrder = priorityOrderFor(metadata),
                         )
                         if (selected !== rawLyricData) {
                             publishRawLyricData(selected)
@@ -275,7 +318,9 @@ class LyricManager @Inject constructor(
                     sourceResults.update { it.copy(netease = unavailable, apple = unavailable) }
                 }
             }
-            if (metadata.trackRef.providerId != ProviderIds.NETEASE && metadata.trackRef.providerId != ProviderIds.LOCAL) {
+            if (metadata.trackRef.providerId != ProviderIds.NETEASE && metadata.trackRef.providerId != ProviderIds.LOCAL &&
+                (metadata.trackRef.providerId != "qqmusic" || preferredSource == LyricSource.Provider)
+            ) {
                 launch { loadProviderLyrics(metadata, songId, generation) }
             } else sourceResults.update { it.copy(provider = Resource.Error("No additional provider lyric")) }
 
@@ -402,7 +447,10 @@ class LyricManager @Inject constructor(
                 val result = if (pinned != null) {
                     if (canPublishCatalogSearch() && _qqSearchResult.value is Resource.Loading) {
                         launch {
-                            val search = repository.searchQQLyricCandidates(metadata)
+                            val plugin = QQLyricMatcher.searchKeywords(metadata).firstOrNull()
+                                ?.let { repository.searchQQPluginCandidates(it) }
+                            val search = if (plugin is Resource.Success && plugin.data.isNotEmpty()) plugin
+                            else repository.searchQQLyricCandidates(metadata)
                             val ranking = rankCatalogSearch(metadata, search)
                             if (canPublishCatalogSearch()) {
                                 publishSearchResult(search, ranking)
@@ -548,6 +596,9 @@ class LyricManager @Inject constructor(
         sourceResults.update { it.copy(selection = sourceSelectionGeneration) }
     }
 
+    private fun priorityOrderFor(metadata: MediaMetadata): List<LyricVariant>? =
+        prioritySettingsStore.settings.value.orderFor(metadata.trackRef.providerId)
+
     /** Score prepared candidates off the main thread, then align only the selected lyric. */
     private suspend fun mergeAndApply(results: SourceResults) {
         val songIdAtStart = currentSongId ?: return
@@ -591,14 +642,16 @@ class LyricManager @Inject constructor(
             val variants: List<AvailableLyric>,
         )
 
+        val priorityOrder = priorityOrderFor(metadata)
         val merge = withContext(Dispatchers.Default) {
             val prepared = stateBySource.values.mapNotNull { (it as? Resource.Success)?.data }
             val variants = prepared.flatMap { it.variants }.map { data ->
                 if (data.source == LyricSource.NetEaseCloudMusic) data.forLyricSession(privateSession) else data
             }
             val matching = variants.filter { it.matchesLyricPreference(selectedSource, selectedVariant) }
-            val candidate = if (selectedVariant == null) selectAutomaticLyric(matching, duration, nativeSource)
-            else matching.firstOrNull()
+            val candidate = if (selectedVariant == null) {
+                selectAutomaticLyric(matching, duration, nativeSource, priorityOrder)
+            } else matching.firstOrNull()
             val roleTimeline = netease?.availableLrc
             val aligned = candidate?.let { data ->
                 val canUseRoles = when (data.source) {
@@ -616,11 +669,17 @@ class LyricManager @Inject constructor(
             val resolved = aligned ?: createDefaultLyricData(
                 if (pureMusic) "纯音乐，请欣赏" else "没有歌词", isPureMusic = pureMusic,
             )
-            val selected = selectPreferredLyricUpdate(
+            // Once all sources finish, the complete set has already been ranked under the active
+            // rule. While sources are still loading, keep selectPreferredLyricUpdate so a
+            // lower-ranked response cannot flash over a higher-ranked cached lyric.
+            val selected = if (sourcesFinished && aligned != null && selectedSource == null &&
+                (results.ruleRevision > 0 || priorityOrder != null)
+            ) aligned else selectPreferredLyricUpdate(
                 compatible, resolved, selectedSource, sourcesFinished,
                 alignmentFinished = results.netease !is Resource.Loading ||
                     aligned?.source == LyricSource.AM || aligned?.source == LyricSource.Provider,
                 preferredVariant = selectedVariant, durationMs = duration, nativeSource = nativeSource,
+                priorityOrder = priorityOrder,
             )
             val info = if (sourcesFinished && aligned != null && selected == aligned && selected.canCacheLyric()) {
                 buildCacheInfo(prepared.map { it.raw }, selected)
@@ -725,9 +784,14 @@ class LyricManager @Inject constructor(
 
     private fun updateLyricCandidates(metadata: MediaMetadata) {
         val recording = currentQQSong
-        val loaded = loadedLyricCandidates(metadata, availableLyrics.values.map { it.data }.filter {
-            it.source != LyricSource.QQMusic || recording?.qid?.let { id -> it.qqSongId == id } == true
-        }, recording) { data -> lyricVariantOf(data)?.let { availableLyrics[it]?.quality } }
+        val loaded = loadedLyricCandidates(
+            metadata,
+            availableLyrics.values.map { it.data }.filter {
+                it.source != LyricSource.QQMusic || recording?.qid?.let { id -> it.qqSongId == id } == true
+            },
+            recording,
+            priorityOrderFor(metadata),
+        ) { data -> lyricVariantOf(data)?.let { availableLyrics[it]?.quality } }
         val catalog = (_qqSearchResult.value as? Resource.Success)?.data.orEmpty()
         val qq = orderQQCatalogCandidates(catalog, qqCatalogRanking, automaticQQRecordingId, qqWordTimedRecordings).map {
             val id = it.id.toString()
@@ -764,27 +828,42 @@ class LyricManager @Inject constructor(
         searchJob?.cancel()
         if (keyword.isNotBlank()) publishSearchResult(Resource.Loading)
         searchJob = scope.launch {
-            val result = if (keyword.isBlank()) Resource.Success(emptyList())
-            else repository.searchNew(keyword).toQQSearchCandidates()
-            val ranking = rankCatalogSearch(metadata, result)
-            currentCoroutineContext().ensureActive()
-            if (songId == currentSongId && searchToken == searchGeneration) {
+            fun active() = songId == currentSongId && searchToken == searchGeneration
+            suspend fun publishAndProbe(result: Resource<List<SearchResult.Request.Data.Body.ItemSong>>): Boolean {
+                val ranking = rankCatalogSearch(metadata, result)
+                currentCoroutineContext().ensureActive()
+                if (!active()) return false
                 publishSearchResult(result, ranking)
                 val songs = (result as? Resource.Success)?.data.orEmpty()
-                val toProbe = orderQQCatalogCandidates(songs, ranking, automaticQQRecordingId, qqWordTimedRecordings)
-                    .filter { it.id.toString() !in probedQQCandidates }
-                    .take(10)
+                val ordered = orderQQCatalogCandidates(songs, ranking, automaticQQRecordingId, qqWordTimedRecordings)
+                val toProbe = ordered.filter { it.id.toString() !in probedQQCandidates }.take(10)
                 if (toProbe.isNotEmpty()) {
                     val probed = repository.probeQQLyricCandidates(metadata, toProbe)
                     currentCoroutineContext().ensureActive()
-                    if (songId == currentSongId && searchToken == searchGeneration && probed.isNotEmpty()) {
-                        for (item in probed) {
-                            probedQQCandidates[item.song.qid] = item
-                            if (item.hasWordTiming) qqWordTimedRecordings.add(item.song.qid)
-                        }
-                        updateLyricCandidates(metadata)
+                    if (!active()) return false
+                    for (item in probed) {
+                        probedQQCandidates[item.song.qid] = item
+                        if (item.hasWordTiming) qqWordTimedRecordings.add(item.song.qid)
                     }
+                    updateLyricCandidates(metadata)
                 }
+                return ordered.any { probedQQCandidates[it.id.toString()]?.match != null }
+            }
+
+            if (keyword.isBlank()) {
+                publishSearchResult(Resource.Success(emptyList()))
+                return@launch
+            }
+            val plugin = repository.searchQQPluginCandidates(keyword)
+            val hasPluginRows = plugin is Resource.Success && plugin.data.isNotEmpty()
+            if (hasPluginRows && publishAndProbe(plugin)) return@launch
+            if (!active()) return@launch
+            val fallback = withTimeoutOrNull(LyricSourceTimeoutMs) {
+                repository.searchNew(keyword).toQQSearchCandidates()
+            } ?: Resource.Error("QQ Music search timed out")
+            // Keep selectable plugin rows if the fallback also has nothing to offer.
+            if (!hasPluginRows || fallback is Resource.Success && fallback.data.isNotEmpty()) {
+                publishAndProbe(fallback)
             }
         }
     }
@@ -831,8 +910,12 @@ class LyricManager @Inject constructor(
                 } else null
                 val probedBest = probedMatch?.variants?.let { variants ->
                     if (candidate.variant != null) variants.firstOrNull { lyricVariantOf(it) == candidate.variant }
-                    else selectAutomaticLyric(variants, metadata.duration, metadata.nativeLyricSource())
-                        ?: variants.firstOrNull()
+                    else selectAutomaticLyric(
+                        variants,
+                        metadata.duration,
+                        metadata.nativeLyricSource(),
+                        priorityOrderFor(metadata),
+                    ) ?: variants.firstOrNull()
                 }
                 val snapshot = selectedVariantData ?: probedBest ?: rawLyricData.takeIf {
                     it.source == candidate.source && it.qqSongId == pinnedQQ?.qid
@@ -1014,6 +1097,7 @@ class LyricManager @Inject constructor(
                         selectLyricUpdate(
                             existing, result, sourcesFinished = false, alignmentFinished = false,
                             durationMs = metadata.duration, nativeSource = metadata.nativeLyricSource(),
+                            priorityOrder = priorityOrderFor(metadata),
                         )
                     } ?: result
                     cacheLyrics(songId, selected)
@@ -1117,7 +1201,7 @@ internal fun buildLyricCacheUpdate(
     cacheInfo: Triple<String?, String?, String>,
     previous: CachedLyric?,
 ): CachedLyric? {
-    if (!selected.canCacheLyric()) return null
+    if (!selected.canCacheLyric() || selected.fromQQPlugin) return null
     val content = cacheInfo.first ?: return null
     val entry = CachedLyric(
         songId = songId,
@@ -1137,12 +1221,32 @@ internal fun loadedLyricCandidates(
     metadata: MediaMetadata,
     lyrics: List<LyricData>,
     qqSong: QQSong? = null,
+    priorityOrder: List<LyricVariant>? = null,
     quality: (LyricData) -> LyricQuality? = { it.lyricQuality(metadata.duration, metadata.nativeLyricSource()) },
 ): List<LyricCandidate> = lyrics.filter {
     lyricVariantOf(it) != null && it.lyricLine.lines.isNotEmpty()
-}.distinctBy(::lyricVariantOf).map { it to quality(it) }
-    .sortedWith(compareByDescending<Pair<LyricData, LyricQuality?>> { it.second }.thenBy { lyricVariantOf(it.first)?.ordinal })
-    .map { (data, _) ->
+}.distinctBy(::lyricVariantOf).map { it to quality(it) }.let { candidates ->
+    val bestCoverage = candidates.maxOfOrNull { it.second?.coverageMs ?: 0L } ?: 0L
+    candidates.sortedWith(Comparator { first, second ->
+        val firstQuality = first.second
+        val secondQuality = second.second
+        when {
+            firstQuality == null && secondQuality == null -> 0
+            firstQuality == null -> 1
+            secondQuality == null -> -1
+            else -> {
+                val byPriority = compareLyricChoices(
+                    first.first, firstQuality, second.first, secondQuality, priorityOrder, bestCoverage,
+                )
+                if (byPriority != 0) -byPriority
+                else compareValues(
+                    lyricVariantOf(first.first)?.ordinal,
+                    lyricVariantOf(second.first)?.ordinal,
+                )
+            }
+        }
+    })
+}.map { (data, _) ->
         val variant = requireNotNull(lyricVariantOf(data))
         val match = qqSong?.takeIf { data.source == LyricSource.QQMusic }
         LyricCandidate(
@@ -1313,6 +1417,8 @@ internal fun CachedLyric.restoreForTrack(
 ): LyricData? {
     if (sourceName != LyricSource.QQMusic.name) return toLyricData()
     if (binding == null || (qqSongId != null && qqSongId != binding.qid)) return null
+    // Legacy plugin rows carry no account identity. Keep the binding and refetch.
+    if (binding.mid?.let { stableQQPluginSongId(it).toString() == binding.qid } == true) return null
     if (qqSongId == null && !allowLegacyQQ) return null
     val verified = qqSongId != null && isTimelineVerifiedCacheEntry()
     if ((!pinned || qqSongId == null) && !verified && !QQLyricMatcher.isStoredSongCompatible(metadata, binding)) return null

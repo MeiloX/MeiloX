@@ -198,6 +198,9 @@ data class SearchResult(
                     @SerializedName("vs")
                     val vs: List<String>
                 ) {
+                    @Transient
+                    internal var pluginLyricsMid: String? = null
+
                     data class Action(
                         @SerializedName("alert")
                         val alert: Long,

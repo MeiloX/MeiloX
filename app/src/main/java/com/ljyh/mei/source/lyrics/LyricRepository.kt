@@ -14,8 +14,14 @@ import com.ljyh.mei.data.network.QQMusicUApiService
 import com.ljyh.mei.data.network.Resource
 import com.ljyh.mei.playback.readDownloadResponse
 import com.ljyh.mei.source.api.ProviderIds
+import com.ljyh.mei.source.api.ContentType
+import com.ljyh.mei.source.api.PageRequest
 import com.ljyh.mei.source.api.SourceAlbum
 import com.ljyh.mei.source.api.SourceArtist
+import com.ljyh.mei.source.api.SourceCapability
+import com.ljyh.mei.source.api.SourceItem
+import com.ljyh.mei.source.api.SourceLyrics
+import com.ljyh.mei.source.api.SourcePage
 import com.ljyh.mei.source.api.Track
 import com.ljyh.mei.source.api.TrackRef
 import com.ljyh.mei.source.core.SourceFeatureClient
@@ -91,20 +97,43 @@ class LyricRepository @Inject constructor(
                 duration = metadata.duration / 1_000L,
             )
         }
-        if (!QQSongMid.matches(ref.trackId)) return null
+        return qqDetail(ref.trackId)?.let { parseNativeQQSong(it, metadata) }
+    }
+
+    internal suspend fun resolveQQSongId(mid: String): Long? =
+        qqDetail(mid)?.let { verifiedQQTrack(it, mid)?.get("id")?.asString?.toLongOrNull() }
+
+    private suspend fun qqDetail(mid: String): String? {
+        if (!QQSongMid.matches(mid)) return null
         val query = JsonObject().apply {
             add("req", JsonObject().apply {
                 addProperty("module", "music.pf_song_detail_svr")
                 addProperty("method", "get_song_detail_yqq")
-                add("param", JsonObject().apply { addProperty("song_mid", ref.trackId) })
+                add("param", JsonObject().apply { addProperty("song_mid", mid) })
             })
         }
         val url = "https://u.y.qq.com/cgi-bin/musicu.fcg".toHttpUrl().newBuilder()
             .addQueryParameter("data", query.toString())
             .build()
         val response = request(Request.Builder().url(url).header("Referer", "https://y.qq.com/").build())
-        return if (response is Resource.Success) parseNativeQQSong(response.data, metadata) else null
+        return (response as? Resource.Success)?.data
     }
+
+    internal fun qqPluginReady(): Boolean =
+        sourceRouter.registry.provider("qqmusic") != null
+
+    internal fun qqPluginSearchAvailable(): Boolean =
+        qqPluginReady() && sourceRouter.searchTypes("qqmusic").contains(ContentType.TRACK)
+
+    internal fun qqPluginLyricsAvailable(): Boolean =
+        qqPluginReady() &&
+            SourceCapability.LYRICS in (sourceRouter.registry.provider("qqmusic")?.capabilities.orEmpty())
+
+    internal suspend fun searchQQPlugin(query: String): SourcePage<SourceItem> =
+        sourceRouter.search("qqmusic", query, ContentType.TRACK, PageRequest(limit = 20))
+
+    internal suspend fun fetchQQPluginLyrics(ref: TrackRef): SourceLyrics? =
+        sourceRouter.lyrics(ref)
 
     /** Foreign numeric IDs are never sent to a lyric service as NetEase IDs. */
     suspend fun neteaseId(metadata: MediaMetadata): String? {
@@ -186,14 +215,20 @@ class LyricRepository @Inject constructor(
 
 private val QQSongMid = Regex("[A-Za-z0-9]{1,80}")
 
-internal fun parseNativeQQSong(json: String, metadata: MediaMetadata): QQSong? = runCatching {
-    if (metadata.trackRef.providerId != "qqmusic") return@runCatching null
+internal fun verifiedQQTrack(json: String, mid: String): JsonObject? = runCatching {
     val response = JsonParser.parseString(json).asJsonObject
     val detail = response.getAsJsonObject("req") ?: return@runCatching null
     if (response.get("code")?.asInt != 0 || detail.get("code")?.asInt != 0) return@runCatching null
     val track = detail.getAsJsonObject("data")?.getAsJsonObject("track_info") ?: return@runCatching null
-    val mid = track.get("mid")?.asString?.takeIf { it == metadata.trackRef.trackId } ?: return@runCatching null
-    val songId = track.get("id")?.asString?.takeIf(::positiveLyricId) ?: return@runCatching null
+    if (track.get("mid")?.asString != mid) return@runCatching null
+    track.takeIf { it.get("id")?.asString?.let(::positiveLyricId) == true }
+}.getOrNull()
+
+internal fun parseNativeQQSong(json: String, metadata: MediaMetadata): QQSong? = runCatching {
+    if (metadata.trackRef.providerId != "qqmusic") return@runCatching null
+    val mid = metadata.trackRef.trackId
+    val track = verifiedQQTrack(json, mid) ?: return@runCatching null
+    val songId = track.get("id").asString
     val album = track.getAsJsonObject("album")
     val performers = track.getAsJsonArray("singer")?.mapNotNull { singer ->
         singer.asJsonObject.get("name")?.asString?.takeIf(String::isNotBlank)

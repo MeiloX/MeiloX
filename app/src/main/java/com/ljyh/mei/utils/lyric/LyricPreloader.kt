@@ -45,6 +45,7 @@ class LyricPreloader @Inject constructor(
     private val qqSongRepository: QQSongRepository,
     private val sourceRouter: SourceRouter,
     private val duetDetector: DuetDetector,
+    private val prioritySettingsStore: LyricPrioritySettingsStore,
 ) {
     private val TAG = "LyricPreloader"
 
@@ -125,7 +126,8 @@ class LyricPreloader @Inject constructor(
             }
             val providerDeferred = async {
                 if ((preferredSource == null || preferredSource == LyricSource.Provider) &&
-                    metadata.trackRef.providerId !in setOf(ProviderIds.NETEASE, ProviderIds.LOCAL)
+                    metadata.trackRef.providerId !in setOf(ProviderIds.NETEASE, ProviderIds.LOCAL) &&
+                    (metadata.trackRef.providerId != "qqmusic" || preferredSource == LyricSource.Provider)
                 ) {
                     sourceOrNull("provider lyrics", timeout) { sourceRouter.lyrics(metadata.trackRef) }
                 } else null
@@ -197,7 +199,12 @@ class LyricPreloader @Inject constructor(
                 qqMatch?.song?.duration?.takeIf { it > 0 }?.times(1_000L) ?: metadata.duration
             } else metadata.duration
             val selected = if (preferredVariant == null) {
-                selectAutomaticLyric(variants, durationMs, metadata.nativeLyricSource())
+                selectAutomaticLyric(
+                    variants,
+                    durationMs,
+                    metadata.nativeLyricSource(),
+                    prioritySettingsStore.settings.value.orderFor(metadata.trackRef.providerId),
+                )
             } else variants.firstOrNull()
             when {
                 selected != null && !roleTimeline.isNullOrBlank() &&

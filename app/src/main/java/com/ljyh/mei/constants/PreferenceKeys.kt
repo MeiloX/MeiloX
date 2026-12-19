@@ -22,6 +22,7 @@ val LyricRomanizationEnabledKey = booleanPreferencesKey("lyrics.romanizationEnab
 val LyricGlowEnabledKey = booleanPreferencesKey("lyrics.glowEnabled")
 val LyricLiftEnabledKey = booleanPreferencesKey("lyrics.liftEnabled")
 val LyricLongToneEnabledKey = booleanPreferencesKey("lyrics.longToneEnabled")
+val LyricSourceVariantOverridesKey = stringPreferencesKey("lyrics.sourceVariantOverrides")
 val SystemLyricsEnabledKey = booleanPreferencesKey("lyrics.systemEnabled")
 val BluetoothLyricsEnabledKey = booleanPreferencesKey("lyrics.bluetoothEnabled")
 val FloatingLyricsTranslationKey = booleanPreferencesKey("floatingLyrics.showsTranslation")

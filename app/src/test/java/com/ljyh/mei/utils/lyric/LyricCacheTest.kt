@@ -127,6 +127,7 @@ class LyricCacheTest {
         val cacheInfo = Triple(lrc, null, "LRC")
         assertNotNull(buildLyricCacheUpdate("42", public, cacheInfo, null))
         assertNull(buildLyricCacheUpdate("42", scoped, cacheInfo, null))
+        assertNull(buildLyricCacheUpdate("42", public.copy(fromQQPlugin = true), cacheInfo, null))
 
         val invalidated = async(start = CoroutineStart.UNDISPATCHED) {
             runCatching { sessionA.awaitInvalidation() }.exceptionOrNull()

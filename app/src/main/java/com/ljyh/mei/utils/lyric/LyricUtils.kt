@@ -33,6 +33,7 @@ internal fun selectLyricUpdate(
     alignmentFinished: Boolean,
     durationMs: Long = 0,
     nativeSource: LyricSource? = null,
+    priorityOrder: List<LyricVariant>? = null,
 ): LyricData {
     if (candidate == current) return current
     val currentQuality = current.lyricQuality(durationMs, nativeSource)
@@ -43,8 +44,9 @@ internal fun selectLyricUpdate(
         else createDefaultLyricData("没有歌词", isPureMusic = candidate.isPureMusic)
     }
     if (currentQuality != null) {
-        if (candidateQuality < currentQuality) return current
-        if (candidateQuality == currentQuality && !alignmentFinished) return current
+        val comparison = compareLyricChoices(candidate, candidateQuality, current, currentQuality, priorityOrder)
+        if (comparison < 0) return current
+        if (comparison == 0 && !alignmentFinished) return current
     }
     return candidate
 }
@@ -59,6 +61,7 @@ internal fun selectPreferredLyricUpdate(
     preferredVariant: LyricVariant? = null,
     durationMs: Long = 0,
     nativeSource: LyricSource? = null,
+    priorityOrder: List<LyricVariant>? = null,
 ): LyricData {
     val previous = current.takeIf {
         it.source == LyricSource.Loading || it.source == LyricSource.Empty ||
@@ -78,6 +81,7 @@ internal fun selectPreferredLyricUpdate(
         previous, matching, sourcesFinished, alignmentFinished,
         durationMs = if (preferredVariant == null) durationMs else 0,
         nativeSource = nativeSource,
+        priorityOrder = priorityOrder,
     )
 }
 
@@ -111,7 +115,8 @@ fun mergeLyrics(
     isPureMusic: Boolean = false,
     durationMs: Long = 0,
     nativeSource: LyricSource? = null,
-): LyricData = selectAutomaticLyric(buildLyricVariants(sources, isPureMusic), durationMs, nativeSource)
+    priorityOrder: List<LyricVariant>? = null,
+): LyricData = selectAutomaticLyric(buildLyricVariants(sources, isPureMusic), durationMs, nativeSource, priorityOrder)
     ?: createDefaultLyricData(
         if (isPureMusic) "纯音乐，请欣赏" else "没有歌词",
         isPureMusic = isPureMusic,

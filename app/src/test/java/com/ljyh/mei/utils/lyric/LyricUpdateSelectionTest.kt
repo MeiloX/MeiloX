@@ -307,19 +307,71 @@ class LyricUpdateSelectionTest {
     }
 
     @Test
-    fun equallyTimedTranslationsOutrankSourcePreferenceDuringSelectionAndUpdates() {
+    fun configuredPriorityControlsCrossSourceChoiceDuringSelectionAndUpdates() {
         val format = "[1000,1500]First(1000,750) line(1750,750)\n[9000,1500]Second(9000,750) line(9750,750)"
-        val original = LyricData(
+        val netEase = LyricData(
             isVerbatim = true, source = LyricSource.NetEaseCloudMusic, lyricLine = QRCParser.parse(format, null),
         )
-        val translated = original.copy(
+        val translatedQq = netEase.copy(
             source = LyricSource.QQMusic,
             lyricLine = QRCParser.parse(format, "[00:01.00]第一句\n[00:09.00]第二句"),
         )
+        val qqFirst = listOf(
+            LyricVariant.QqQrc,
+            LyricVariant.NeteaseYrc,
+            LyricVariant.AppleMusic,
+            LyricVariant.ProviderQrc,
+            LyricVariant.QqLrc,
+            LyricVariant.NeteaseLrc,
+            LyricVariant.ProviderLrc,
+        )
 
-        assertSame(translated, selectAutomaticLyric(listOf(original, translated), 20_000, original.source))
-        assertSame(translated, selectLyricUpdate(original, translated, false, false, 20_000, original.source))
-        assertSame(translated, selectLyricUpdate(translated, original, true, true, 20_000, original.source))
+        assertSame(translatedQq, selectAutomaticLyric(listOf(netEase, translatedQq), 20_000, netEase.source))
+        assertSame(netEase, selectAutomaticLyric(listOf(netEase, translatedQq), 20_000, netEase.source,
+            LyricVariant.DefaultPriorityOrder))
+        assertSame(translatedQq, selectLyricUpdate(netEase, translatedQq, false, false, 20_000, netEase.source))
+        assertSame(
+            translatedQq,
+            selectAutomaticLyric(
+                listOf(netEase, translatedQq), 20_000, netEase.source, priorityOrder = qqFirst,
+            ),
+        )
+        assertSame(
+            translatedQq,
+            selectLyricUpdate(
+                netEase, translatedQq, false, false, 20_000, netEase.source, priorityOrder = qqFirst,
+            ),
+        )
+        assertSame(
+            translatedQq,
+            selectLyricUpdate(
+                translatedQq, netEase, true, true, 20_000, netEase.source, priorityOrder = qqFirst,
+            ),
+        )
+    }
+
+    @Test
+    fun translationQualityStillBreaksTiesWithinOnePriorityChannel() {
+        val format = "[1000,1500]First(1000,750) line(1750,750)\n[9000,1500]Second(9000,750) line(9750,750)"
+        val untranslated = LyricData(
+            isVerbatim = true, source = LyricSource.QQMusic, lyricLine = QRCParser.parse(format, null),
+        )
+        val translated = untranslated.copy(
+            lyricLine = QRCParser.parse(format, "[00:01.00]第一句\n[00:09.00]第二句"),
+        )
+
+        assertSame(
+            translated,
+            selectAutomaticLyric(listOf(untranslated, translated), 20_000, untranslated.source),
+        )
+        assertSame(
+            translated,
+            selectLyricUpdate(untranslated, translated, false, false, 20_000, untranslated.source),
+        )
+        assertSame(
+            translated,
+            selectLyricUpdate(translated, untranslated, true, true, 20_000, untranslated.source),
+        )
     }
 
     @Test
@@ -408,19 +460,22 @@ class LyricUpdateSelectionTest {
     @Test
     fun cosmeticChangesToOriginalTextDoNotCountAsATranslation() {
         val raw = "[1000,1500]First(1000,750) Line!(1750,750)"
-        val native = LyricData(
+        val original = LyricData(
             isVerbatim = true,
-            source = LyricSource.NetEaseCloudMusic,
+            source = LyricSource.QQMusic,
             lyricLine = QRCParser.parse(raw, null),
         )
-        val duplicate = native.copy(
-            source = LyricSource.QQMusic,
+        val duplicate = original.copy(
             lyricLine = QRCParser.parse(raw, "[00:01.00]Ｆｉｒｓｔ，Ｌｉｎｅ。"),
         )
         val translated = duplicate.copy(lyricLine = QRCParser.parse(raw, "[00:01.00]第一句"))
 
-        assertSame(native, selectAutomaticLyric(listOf(duplicate, native), 30_000, native.source))
-        assertSame(translated, selectAutomaticLyric(listOf(translated, native), 30_000, native.source))
+        assertEquals(
+            original.lyricQuality(30_000, original.source),
+            duplicate.lyricQuality(30_000, original.source),
+        )
+        assertSame(original, selectAutomaticLyric(listOf(original, duplicate), 30_000, original.source))
+        assertSame(translated, selectAutomaticLyric(listOf(original, translated), 30_000, original.source))
     }
 
     @Test
@@ -695,11 +750,28 @@ class LyricUpdateSelectionTest {
     }
 
     @Test
-    fun nativeSourceBreaksQualityTiesIndependentlyOfCandidateOrder() {
+    fun configuredPriorityBreaksQualityTiesIndependentlyOfCandidateOrder() {
         val provider = qqLyrics().copy(source = LyricSource.Provider)
         val netease = provider.copy(source = LyricSource.NetEaseCloudMusic)
+
         assertSame(provider, selectAutomaticLyric(listOf(provider, netease), 30_000, LyricSource.Provider))
         assertSame(provider, selectAutomaticLyric(listOf(netease, provider), 30_000, LyricSource.Provider))
+
+        val providerFirst = listOf(
+            LyricVariant.ProviderQrc,
+            LyricVariant.AppleMusic,
+            LyricVariant.NeteaseYrc,
+            LyricVariant.QqQrc,
+            LyricVariant.NeteaseLrc,
+            LyricVariant.QqLrc,
+            LyricVariant.ProviderLrc,
+        )
+        assertSame(
+            provider,
+            selectAutomaticLyric(
+                listOf(netease, provider), 30_000, LyricSource.Provider, priorityOrder = providerFirst,
+            ),
+        )
     }
 
     @Test
