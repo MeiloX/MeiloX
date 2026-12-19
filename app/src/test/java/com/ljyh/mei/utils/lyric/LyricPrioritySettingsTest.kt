@@ -26,7 +26,7 @@ class LyricPrioritySettingsTest {
     }
 
     @Test
-    fun customOrderRoundTripsThroughPreferenceEncoding() {
+    fun customOrderRoundTripsThroughOverridesEncoding() {
         val custom = listOf(
             LyricVariant.QqQrc,
             LyricVariant.AppleMusic,
@@ -37,16 +37,22 @@ class LyricPrioritySettingsTest {
             LyricVariant.QqLrc,
         )
 
-        assertEquals(custom, decodeLyricVariantOrder(encodeLyricVariantOrder(custom)))
-        assertEquals(LyricVariant.DefaultPriorityOrder, decodeLyricVariantOrder(null))
+        assertEquals(
+            mapOf("netease" to custom),
+            decodeLyricVariantOverrides(encodeLyricVariantOverrides(mapOf("netease" to custom))),
+        )
+        assertEquals(emptyMap<String, List<LyricVariant>>(), decodeLyricVariantOverrides(null))
     }
 
     @Test
     fun normalizationAlwaysRestoresEveryVariantOnce() {
-        val decoded = decodeLyricVariantOrder("unknown,QqQrc,QqQrc")
+        val decoded = normalizeLyricVariantOrder(listOf(LyricVariant.QqQrc, LyricVariant.QqQrc))
 
         assertEquals(LyricVariant.entries.toSet(), decoded.toSet())
         assertEquals(decoded.distinct(), decoded)
+        assertEquals(LyricVariant.DefaultPriorityOrder, decoded)
+        val fromJson = decodeLyricVariantOverrides("""{"netease":["unknown","QqQrc","QqQrc"]}""")["netease"]
+        assertEquals(LyricVariant.DefaultPriorityOrder, fromJson)
     }
 
     @Test
@@ -154,6 +160,32 @@ class LyricPrioritySettingsTest {
         val line = aligned.copy(lyricLine = LRCParser.parse("[00:01.00]First line", null))
         assertSame(line, selectAutomaticLyric(listOf(words, line), 8_000, words.source,
             listOf(LyricVariant.QqLrc, LyricVariant.NeteaseYrc)))
+    }
+
+    @Test
+    fun loadingLowerRankedCandidateDoesNotFlashOverHigherCachedLyric() {
+        val apple = wordTimed(LyricSource.AM)
+        val netease = wordTimed(LyricSource.NetEaseCloudMusic)
+        val order = listOf(
+            LyricVariant.AppleMusic,
+            LyricVariant.NeteaseYrc,
+            LyricVariant.QqQrc,
+            LyricVariant.NeteaseLrc,
+            LyricVariant.QqLrc,
+        )
+        assertSame(
+            apple,
+            selectPreferredLyricUpdate(
+                current = apple,
+                candidate = netease,
+                preferredSource = null,
+                sourcesFinished = false,
+                alignmentFinished = true,
+                durationMs = 10_000,
+                nativeSource = LyricSource.NetEaseCloudMusic,
+                priorityOrder = order,
+            ),
+        )
     }
 
     private fun wordTimed(source: LyricSource): LyricData = LyricData(

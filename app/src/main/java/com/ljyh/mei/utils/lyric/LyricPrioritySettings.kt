@@ -56,16 +56,6 @@ internal fun normalizeLyricVariantOrder(
     return result
 }
 
-internal fun decodeLyricVariantOrder(value: String?): List<LyricVariant> {
-    val values = value?.split(',')?.mapNotNull { name ->
-        LyricVariant.entries.firstOrNull { it.name == name.trim() }
-    }.orEmpty()
-    return normalizeLyricVariantOrder(values)
-}
-
-internal fun encodeLyricVariantOrder(order: List<LyricVariant>): String =
-    normalizeLyricVariantOrder(order).joinToString(",") { it.name }
-
 private val lyricPriorityGson = Gson()
 private val lyricVariantOverrideType = object : TypeToken<Map<String, List<String>?>>() {}.type
 

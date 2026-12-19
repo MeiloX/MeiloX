@@ -210,7 +210,7 @@ private suspend fun LyricRepository.findQQLyricsWithPlugin(
     remainingMillis: () -> Long,
 ): QQLyricMatch? {
     if (metadata.trackRef.providerId == QQ_PLUGIN_PROVIDER_ID) {
-        return findNativeQQLyricsWithPlugin(metadata, onWordTimingResolved, onSearchResult)
+        return findNativeQQLyricsWithPlugin(metadata, onWordTimingResolved, onCandidatesProbed, onSearchResult)
     }
 
     val keywords = QQLyricMatcher.searchKeywords(metadata).take(QQ_PLUGIN_MAX_QUERIES)
@@ -327,6 +327,7 @@ private suspend fun LyricRepository.findQQLyricsWithPlugin(
 private suspend fun LyricRepository.findNativeQQLyricsWithPlugin(
     metadata: MediaMetadata,
     onWordTimingResolved: (String) -> Unit,
+    onCandidatesProbed: (List<QQProbedCandidate>) -> Unit,
     onSearchResult: (Resource<List<ItemSong>>, QQRecordingMatches) -> Unit,
 ): QQLyricMatch? {
     val mid = metadata.trackRef.trackId.takeIf(String::isNotBlank) ?: return null
@@ -342,7 +343,18 @@ private suspend fun LyricRepository.findNativeQQLyricsWithPlugin(
         mid = mid,
     )
     val match = ranked.toMatch(song)
-    if (ranked.variants.any(LyricData::hasWordTiming)) onWordTimingResolved(song.qid)
+    val hasWords = ranked.variants.any(LyricData::hasWordTiming)
+    if (hasWords) onWordTimingResolved(song.qid)
+    onCandidatesProbed(
+        listOf(
+            QQProbedCandidate(
+                song = song,
+                match = match,
+                hasWordTiming = hasWords,
+                preview = ranked.variants.firstOrNull()?.let(::lyricPreview).orEmpty(),
+            ),
+        ),
+    )
     onSearchResult(Resource.Success(emptyList()), QQRecordingMatches(emptyList()))
     return match
 }

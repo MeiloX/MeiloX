@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -33,6 +31,9 @@ import com.ljyh.mei.ui.screen.Screen
 import com.ljyh.mei.utils.lyric.sourceOrder
 import io.github.neoruaa.glasmio.icons.SfIcon
 import io.github.neoruaa.glasmio.scaffold.rememberGlasmioHeaderScrollEdge
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonRole
+import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
+import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedList
 import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
@@ -137,23 +138,28 @@ fun LyricSourceRulesSettings(providerId: String) {
             }
         }
     }
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.lyric_matching_reset)) },
-            text = { Text(stringResource(R.string.lyric_matching_reset_hint, name)) },
-            dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) }
-            },
-            confirmButton = {
-                TextButton(onClick = {
+    GlasmioAlertDialog(
+        visible = confirming,
+        onDismissRequest = { confirming = false },
+        title = stringResource(R.string.lyric_matching_reset),
+        message = stringResource(R.string.lyric_matching_reset_hint, name),
+        buttons = listOf(
+            GlasmioAlertButtonSpec(
+                label = stringResource(R.string.cancel),
+                role = GlasmioAlertButtonRole.Cancel,
+                onClick = { confirming = false },
+            ),
+            GlasmioAlertButtonSpec(
+                label = stringResource(R.string.confirm),
+                role = GlasmioAlertButtonRole.Destructive,
+                onClick = {
                     confirming = false
                     restoring = true
                     viewModel.removeSourceRule(providerId)
-                }) { Text(stringResource(R.string.confirm)) }
-            },
-        )
-    }
+                },
+            ),
+        ),
+    )
 }
 
 @Composable

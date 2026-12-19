@@ -157,7 +157,6 @@ class LyricManager @Inject constructor(
     }
 
     private val sourceResults = MutableStateFlow(SourceResults())
-    private var prioritySettings: LyricPrioritySettingsState? = null
 
     init {
         scope.launch {
@@ -179,11 +178,22 @@ class LyricManager @Inject constructor(
             }
         }
         scope.launch {
+            var previous: LyricPrioritySettingsState? = null
             prioritySettingsStore.settings.collect { settings ->
-                val previous = prioritySettings
-                prioritySettings = settings
+                val prior = previous
+                previous = settings
                 val id = lastMetadata?.trackRef?.providerId
-                if (id != null && previous?.orderFor(id) != settings.orderFor(id)) {
+                val currentRuleChanged = id != null && prior?.orderFor(id) != settings.orderFor(id)
+                if (prior != null && prior != settings) {
+                    preloadJob?.cancel()
+                    lyricCache.update { cache ->
+                        val activeId = currentSongId
+                        if (activeId != null && !currentRuleChanged) {
+                            cache[activeId]?.let { mapOf(activeId to it) }.orEmpty()
+                        } else emptyMap()
+                    }
+                }
+                if (currentRuleChanged) {
                     sourceResults.update { it.copy(ruleRevision = it.ruleRevision + 1) }
                 }
             }
@@ -587,7 +597,7 @@ class LyricManager @Inject constructor(
     }
 
     private fun priorityOrderFor(metadata: MediaMetadata): List<LyricVariant>? =
-        (prioritySettings ?: prioritySettingsStore.settings.value).orderFor(metadata.trackRef.providerId)
+        prioritySettingsStore.settings.value.orderFor(metadata.trackRef.providerId)
 
     /** Score prepared candidates off the main thread, then align only the selected lyric. */
     private suspend fun mergeAndApply(results: SourceResults) {
@@ -659,9 +669,10 @@ class LyricManager @Inject constructor(
             val resolved = aligned ?: createDefaultLyricData(
                 if (pureMusic) "纯音乐，请欣赏" else "没有歌词", isPureMusic = pureMusic,
             )
-            // The complete set has already been ranked. Comparing its winner with a
-            // previous snapshot using a different threshold can resurrect a fragment.
-            val selected = if (aligned != null && selectedSource == null &&
+            // Once all sources finish, the complete set has already been ranked under the active
+            // rule. While sources are still loading, keep selectPreferredLyricUpdate so a
+            // lower-ranked response cannot flash over a higher-ranked cached lyric.
+            val selected = if (sourcesFinished && aligned != null && selectedSource == null &&
                 (results.ruleRevision > 0 || priorityOrder != null)
             ) aligned else selectPreferredLyricUpdate(
                 compatible, resolved, selectedSource, sourcesFinished,

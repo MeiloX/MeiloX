@@ -916,7 +916,6 @@
     <string name="lyric_variant_qq_line">QQ 音乐 · 行级</string>
     <string name="lyric_variant_own_word">%1$s · 自带逐字</string>
     <string name="lyric_variant_own_line">%1$s · 自带行级</string>
-    <string name="lyric_variant_current_source">当前音源</string>
     <string name="listening_stats_title">听歌足迹</string>
     <string name="listening_stats_total">累计收听</string>
     <string name="listening_stats_entry">听歌足迹</string>

@@ -916,7 +916,6 @@
     <string name="lyric_variant_qq_line">QQ Music · Line timed</string>
     <string name="lyric_variant_own_word">%1$s · Own word timed</string>
     <string name="lyric_variant_own_line">%1$s · Own line timed</string>
-    <string name="lyric_variant_current_source">Current source</string>
     <string name="listening_stats_title">Listening Activity</string>
     <string name="listening_stats_total">Total listening time</string>
     <string name="listening_stats_entry">Listening Activity</string>
