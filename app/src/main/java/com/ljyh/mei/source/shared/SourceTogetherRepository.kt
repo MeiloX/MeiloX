@@ -94,7 +94,7 @@ class SourceTogetherSession internal constructor(val owner: BoundSourceFeatures,
 internal fun parseTogetherRoom(element: JsonElement): ListenTogetherRoom {
     val row = element.featureObject()
     return ListenTogetherRoom(row.featureText("id")!!, row.featureText("creatorId")!!,
-        row.featureList("users", 100).map { user -> user.featureObject().let { ListenTogetherUser(it.featureText("id")!!, it.featureText("nickname", maximum = 1000)!!, it.featureText("avatarUrl", true, 8192)) } },
+        row.featureList("users", 100).map { user -> user.featureObject().let { ListenTogetherUser(it.featureText("id")!!, it.accountNickname("nickname", 1000), it.featureText("avatarUrl", true, 8192)) } },
         row.get("createTime")?.takeUnless { it.isJsonNull }?.let { row.featureLong("createTime") },
         row.get("effectiveDurationMs")?.takeUnless { it.isJsonNull }?.let { row.featureLong("effectiveDurationMs") })
 }

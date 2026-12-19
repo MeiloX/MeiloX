@@ -52,7 +52,7 @@ internal class SourceOnlineParser(val providerId: String, private val instanceId
     }
 
     fun profile(value: JsonElement): OnlineAccountProfile = value.featureObject().let { p -> OnlineAccountProfile(
-        p.text("id"), p.text("nickname"), p.optional("avatarUrl"), p.optional("backgroundUrl"), p.optional("signature"),
+        p.text("id"), p.accountNickname("nickname", 2048), p.optional("avatarUrl"), p.optional("backgroundUrl"), p.optional("signature"),
         p.optionalInt("follows"), p.optionalInt("followers"), p.optionalInt("eventCount"), p.optionalInt("playlistCount"),
         p.optionalInt("playlistSubscribedCount"), p.optional("artistId"), p.featureBoolean("hasVerifiedIdentity"), providerId, instanceId,
         membership = p.accountMembership(),
@@ -115,7 +115,7 @@ internal class SourceOnlineParser(val providerId: String, private val instanceId
         p.text("radioId"), p.text("radioName"), host(p.get("host")), p.optional("mainSongId"), providerId,
     ) }
     private fun host(value: JsonElement?): OnlinePodcastHost? = value?.takeUnless { it.isJsonNull }?.featureObject()?.let {
-        OnlinePodcastHost(it.text("id"), it.text("nickname"), it.optional("avatarUrl"))
+        OnlinePodcastHost(it.text("id"), it.accountNickname("nickname", 2048), it.optional("avatarUrl"))
     }
     fun wiki(value: JsonElement): OnlineSongWiki = value.featureObject().let { p ->
         OnlineSongWiki(decode(p.get("memories") ?: invalidFeature()), decode(p.get("tagGroups") ?: invalidFeature()),
@@ -129,7 +129,7 @@ internal class SourceOnlineParser(val providerId: String, private val instanceId
     }
     fun comment(value: JsonElement): OnlineComment = value.featureObject().let { p ->
         val user = p.get("user")?.featureObject() ?: invalidFeature()
-        val author = OnlineCommentUser(user.optional("id") ?: user.text("userId"), user.text("nickname"), user.optional("avatarUrl"))
+        val author = OnlineCommentUser(user.optional("id") ?: user.text("userId"), user.accountNickname("nickname", 2048), user.optional("avatarUrl"))
         val replies = p.get("showFloorComment")?.takeUnless { it.isJsonNull }?.featureObject()?.int("replyCount") ?: p.int("replyCount")
         val voice = p.get("voiceInfo")?.takeIf(JsonElement::isJsonObject)?.asJsonObject
         val duration = sequenceOf(p.get("voiceDurationMillSecond"), voice?.get("durationMs"),
@@ -168,6 +168,13 @@ internal class SourceOnlineParser(val providerId: String, private val instanceId
         com.ljyh.mei.source.script.ScriptNetworkPolicy.validateDomain(uri.host)
         if (uri.scheme == "http") target.replaceFirst("http://", "https://") else target
     }.getOrNull() }
+}
+
+// Nicknames can consist of Unicode spaces. Reject only empty or ASCII-whitespace-only names.
+internal fun JsonObject.accountNickname(key: String, maximum: Int): String {
+    val name = featureText(key, optional = true, maximum = maximum) ?: invalidFeature()
+    if (name.all { it in '\u0009'..'\u000D' || it == ' ' }) invalidFeature()
+    return name
 }
 
 internal fun JsonObject.text(key: String): String = featureText(key).orEmpty()

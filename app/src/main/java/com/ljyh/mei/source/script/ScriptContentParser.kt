@@ -5,6 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.ljyh.mei.source.api.*
 import com.ljyh.mei.source.shared.accountMembership
+import com.ljyh.mei.source.shared.accountNickname
 import com.ljyh.mei.utils.playlistCoverWithoutOverlays
 
 /** Validates untrusted catalog values before the UI, database, or navigation can consume them. */
@@ -200,7 +201,8 @@ internal class ScriptContentParser(
                 dynamicIconUrl = badge.dynamicIconUrl?.let { resolveOptionalArtwork(it) }?.ifBlank { null },
             )
         }
-        return SourceAccount(SourceAccountRef(instanceId, ProviderAccountId(accountId)), text(value, "displayName", 1000),
+        val displayName = value.accountNickname("displayName", 1000)
+        return SourceAccount(SourceAccountRef(instanceId, ProviderAccountId(accountId)), displayName,
             artwork(value, "avatarUrl"), digest, membership)
     }
 
