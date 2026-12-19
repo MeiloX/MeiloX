@@ -1,9 +1,9 @@
 # Glasmio integration
 
-MeiloX uses [Glasmio `4e40d2b`](https://github.com/NEORUAA/Glasmio/commit/4e40d2b5a7a8208653ff3920432d6e471f72fdc7)
+MeiloX uses [Glasmio `feb8044`](https://github.com/NEORUAA/Glasmio/commit/feb804496427efd96490d334912ae8ccc493d5a8)
 for the source build. Check out that revision in `../Glasmio` or set
-`glasmio.sourceDir` to a separate copy. The source build applies the MeiloX
-menu, settings rows, horizontal toolbar, and inline accessory patches to its generated copy of Glasmio.
+`glasmio.sourceDir` to a separate copy. The source build consumes the menu, settings-row,
+horizontal-toolbar, and inline-accessory APIs directly from upstream.
 Its loading indicators use the steady rotation from pull-to-refresh, exposed by
 `GlasmioProgressIndicator` in [Glasmio `58b9221`](https://github.com/NEORUAA/Glasmio/commit/58b92215a9188a281c6b248cc9fadd0b55ccb5e9).
 Recording, materials and effects use Glasmio's renderer and public API under
