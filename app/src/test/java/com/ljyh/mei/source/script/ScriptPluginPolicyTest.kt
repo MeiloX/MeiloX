@@ -1914,29 +1914,32 @@ class ScriptPluginPolicyTest {
         try { cancelled.track(value); fail("Expected cancellation") } catch (_: CancellationException) { }
     }
 
-    @Test fun qqAccountPreservesUnicodeSpacingOnlyInNicknames() = runTest {
-        val instance = ProviderInstanceId("script:qqmusic:default")
-        val parser = ScriptContentParser("qqmusic", 2, emptySet()) { it }
-        val value = json("""{"accountId":"one"}""")
-        val online = com.ljyh.mei.source.shared.SourceOnlineParser("qqmusic", instance)
-        val profile = json("""{"id":"one"}""")
-        for (nick in listOf("\u00A0".repeat(3), "\u3000", "\u200B", "\u202F", "\u200D", " User ")) {
-            value.addProperty("displayName", nick)
-            profile.addProperty("nickname", nick)
-            assertEquals(nick, online.profile(profile).nickname)
-            assertEquals(nick, parser.account(value, instance, "1").displayName)
-        }
-        for (nick in listOf("", "  ", "\t\n\u000B\u000C\r ")) {
-            value.addProperty("displayName", nick)
-            profile.addProperty("nickname", nick)
-            assertThrows(SourceException::class.java) { online.profile(profile) }
+    @Test fun accountNicknamesPreserveUnicodeSpacingAcrossProviders() = runTest {
+        for (provider in listOf("qqmusic", "netease", "kugou", "other")) {
+            val instance = ProviderInstanceId("script:$provider:default")
+            val parser = ScriptContentParser(provider, 2, emptySet()) { it }
+            val online = com.ljyh.mei.source.shared.SourceOnlineParser(provider, instance)
+            val value = json("""{"accountId":"one"}""")
+            val profile = json("""{"id":"one"}""")
+            for (nick in listOf("\u00A0".repeat(3), "\u3000", "\u200B", "\u202F", "\u200D", " User ")) {
+                value.addProperty("displayName", nick)
+                profile.addProperty("nickname", nick)
+                assertEquals(nick, online.profile(profile).nickname)
+                assertEquals(nick, parser.account(value, instance, "1").displayName)
+            }
+            for (nick in listOf("", "  ", "\t\n\u000B\u000C\r ", "a\u0000b")) {
+                value.addProperty("displayName", nick)
+                profile.addProperty("nickname", nick)
+                assertThrows(SourceException::class.java) { online.profile(profile) }
+                assertTrue(runCatching { parser.account(value, instance, "1") }.exceptionOrNull() is SourceException)
+            }
+            value.addProperty("displayName", "\u3000")
+            value.addProperty("accountId", "\u3000")
             assertTrue(runCatching { parser.account(value, instance, "1") }.exceptionOrNull() is SourceException)
+            profile.addProperty("nickname", "\u3000")
+            profile.addProperty("id", "\u3000")
+            assertThrows(SourceException::class.java) { online.profile(profile) }
         }
-        value.addProperty("displayName", "\u3000")
-        val other = ScriptContentParser("other", 2, emptySet()) { it }
-        assertTrue(runCatching { other.account(value, instance, "1") }.exceptionOrNull() is SourceException)
-        value.addProperty("accountId", "\u3000")
-        assertTrue(runCatching { parser.account(value, instance, "1") }.exceptionOrNull() is SourceException)
     }
 
     @Test fun accountSessionRevisionsAreIsolatedAndNeverRetainThePluginSecret() = runTest {

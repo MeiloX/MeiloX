@@ -201,8 +201,7 @@ internal class ScriptContentParser(
                 dynamicIconUrl = badge.dynamicIconUrl?.let { resolveOptionalArtwork(it) }?.ifBlank { null },
             )
         }
-        val displayName = if (providerId == "qqmusic") value.accountNickname(providerId, "displayName", 1000)
-            else text(value, "displayName", 1000)
+        val displayName = value.accountNickname("displayName", 1000)
         return SourceAccount(SourceAccountRef(instanceId, ProviderAccountId(accountId)), displayName,
             artwork(value, "avatarUrl"), digest, membership)
     }
