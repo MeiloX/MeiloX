@@ -52,7 +52,7 @@ internal class SourceOnlineParser(val providerId: String, private val instanceId
     }
 
     fun profile(value: JsonElement): OnlineAccountProfile = value.featureObject().let { p -> OnlineAccountProfile(
-        p.text("id"), p.text("nickname"), p.optional("avatarUrl"), p.optional("backgroundUrl"), p.optional("signature"),
+        p.text("id"), p.accountNickname(providerId, "nickname", 2048), p.optional("avatarUrl"), p.optional("backgroundUrl"), p.optional("signature"),
         p.optionalInt("follows"), p.optionalInt("followers"), p.optionalInt("eventCount"), p.optionalInt("playlistCount"),
         p.optionalInt("playlistSubscribedCount"), p.optional("artistId"), p.featureBoolean("hasVerifiedIdentity"), providerId, instanceId,
         membership = p.accountMembership(),
@@ -168,6 +168,14 @@ internal class SourceOnlineParser(val providerId: String, private val instanceId
         com.ljyh.mei.source.script.ScriptNetworkPolicy.validateDomain(uri.host)
         if (uri.scheme == "http") target.replaceFirst("http://", "https://") else target
     }.getOrNull() }
+}
+
+// QQ allows Unicode spacing characters as a nickname. Keep the original value.
+internal fun JsonObject.accountNickname(providerId: String, key: String, maximum: Int): String {
+    val qq = providerId == "qqmusic"
+    val name = featureText(key, optional = qq, maximum = maximum) ?: invalidFeature()
+    if (qq && name.all { it in '\u0009'..'\u000D' || it == ' ' }) invalidFeature()
+    return name
 }
 
 internal fun JsonObject.text(key: String): String = featureText(key).orEmpty()
