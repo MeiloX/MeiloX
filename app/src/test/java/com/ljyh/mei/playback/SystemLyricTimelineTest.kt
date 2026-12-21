@@ -4,6 +4,8 @@ import androidx.media3.common.C
 import com.hchen.superlyricapi.Publisher
 import com.hchen.superlyricapi.model.Lyric
 import com.ljyh.mei.data.model.MediaMetadata
+import com.ljyh.mei.data.model.mediaId
+import com.ljyh.mei.source.api.TrackRef
 import com.ljyh.mei.ui.model.LyricData
 import com.ljyh.mei.ui.model.LyricSource
 import com.ljyh.mei.utils.lyric.YRCParser
@@ -51,6 +53,30 @@ class SystemLyricTimelineTest {
     }
 
     @Test
+    fun lineLrcUsesPlaybackIdentityAndOriginalTimedTextAcrossSources() {
+        val track = metadata().copy(id = 0, trackRef = TrackRef("fixture", "track:48"))
+        val data = LyricData(
+            source = LyricSource.NetEaseCloudMusic,
+            lyricLine = SyncedLyrics(lines = listOf(
+                SyncedLine("Outro", null, 61_007, 63_000),
+                SyncedLine("First\nline", "Translation", 0, 1_000),
+                SyncedLine("Second", null, 1_230, 2_000),
+                SyncedLine("  ", null, 2_000, 2_500),
+                SyncedLine("Third", null, 3_001, 4_000),
+                SyncedLine("Fourth", null, 4_100, 5_000),
+            )),
+        )
+        val song = track.toSystemLyricSong(data)
+        assertEquals(track.mediaId, song.id)
+        assertEquals(
+            "[00:00.000]First line\n[00:01.230]Second\n[00:03.001]Third\n[00:04.100]Fourth\n[01:01.007]Outro\n",
+            song.toLineLrc(),
+        )
+        assertEquals("", track.toSystemLyricSong(null).toLineLrc())
+        assertEquals("", track.toSystemLyricSong(data.copy(isPureMusic = true)).toLineLrc())
+    }
+
+    @Test
     fun aKaraokeLineCrossingZeroKeepsItsRemainingInterval() {
         val data = LyricData(
             isVerbatim = true,
@@ -74,6 +100,7 @@ class SystemLyricTimelineTest {
         val line = metadata().toSystemLyricSong(data).lyrics.orEmpty().single()
 
         assertEquals("First line", line.text)
+        assertEquals("[00:00.000]First line\n", metadata().toSystemLyricSong(data).toLineLrc())
         assertEquals(0L, line.begin)
         assertEquals(600L, line.end)
         assertEquals(600L, line.duration)

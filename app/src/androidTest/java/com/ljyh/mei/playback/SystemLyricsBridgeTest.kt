@@ -141,6 +141,94 @@ class SystemLyricsBridgeTest {
     }
 
     @Test
+    fun xiaomiLrcSurvivesRefreshAndRestoresTheHostDescription() = withSession(xiaomiLyricsEnabled = true) { fixture ->
+        val key = "android.media.metadata.LYRIC"
+        val description = MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION
+        val lrc = (0..4).joinToString("\n") { "[00:0$it.000]Line $it" }
+        onMain {
+            fixture.platform.setMetadata(metadata("song-1").putString(description, "Host description").build())
+            fixture.publisher.setLyrics("song-1", TRANSLATED_PAYLOAD, lrc = lrc)
+        }
+        await("The full LRC must be visible without a shadowing description") {
+            fixture.metadata.getString(key) == lrc && fixture.metadata.getString(description).isNullOrEmpty() &&
+                fixture.metadata.getString("lyricInfo") == TRANSLATED_PAYLOAD
+        }
+        onMain {
+            fixture.platform.setMetadata(metadata("song-1")
+                .putString(description, "Updated description")
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
+                .build())
+        }
+        await("A host refresh must retain artwork and reapply the LRC") {
+            fixture.metadata.getString(key) == lrc && fixture.metadata.getString(description).isNullOrEmpty() &&
+                fixture.metadata.getBitmap(MediaMetadata.METADATA_KEY_ART) != null
+        }
+        onMain { fixture.publisher.setLyrics(null, null) }
+        await("Disabling sharing must restore the latest description") {
+            !fixture.metadata.containsKey(key) && fixture.metadata.getString(description) == "Updated description"
+        }
+        onMain {
+            fixture.publisher.setLyrics("song-1", null, lrc = lrc)
+            fixture.platform.setMetadata(metadata("song-2").putString(description, "Next track").build())
+            fixture.publisher.setLyrics("song-1", null, lrc = lrc)
+        }
+        await("A stale result must not affect a different track") {
+            fixture.metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID) == "song-2" &&
+                !fixture.metadata.containsKey(key) && fixture.metadata.getString(description) == "Next track"
+        }
+    }
+
+    @Test
+    fun xiaomiLrcIsIndependentOfBluetoothAndColorOsPayloads() =
+        withSession(useExternalPlayer = true, xiaomiLyricsEnabled = true) { fixture ->
+            val key = "android.media.metadata.LYRIC"
+            val lrc = (0..4).joinToString("\n") { "[00:0$it.000]Line $it" }
+            onMain {
+                fixture.publisher.setLyrics("song-1", null, lrc = lrc)
+                fixture.publisher.setExternalLyrics("song-1", "Current line")
+            }
+            await("The platform session must expose both the full LRC and the Bluetooth title") {
+                fixture.metadata.getString(key) == lrc &&
+                    fixture.metadata.getString(MediaMetadata.METADATA_KEY_TITLE) == "Current line"
+            }
+            onMain { fixture.publisher.setLyrics("song-1", null, lrc = "") }
+            await("An instrumental track must clear the LRC only") {
+                !fixture.metadata.containsKey(key) &&
+                    fixture.metadata.getString(MediaMetadata.METADATA_KEY_TITLE) == "Current line"
+            }
+        }
+
+    @Test
+    fun xiaomiLrcTakesPriorityWhenCombinedMetadataExceedsBudget() = withSession(xiaomiLyricsEnabled = true) { fixture ->
+        val lrc = "[00:01.000]First line\n".repeat(500)
+        onMain {
+            fixture.platform.setMetadata(metadata("song-1").putString("host.large", "x".repeat(150 * 1024)).build())
+            fixture.publisher.setLyrics("song-1", "y".repeat(110 * 1024), lrc = lrc)
+        }
+        await("Oversized combined lyrics should fall back to the smaller LRC") {
+            fixture.metadata.getString("android.media.metadata.LYRIC") == lrc &&
+                !fixture.metadata.containsKey("lyricInfo") && fixture.metadata.containsKey("host.large")
+        }
+    }
+
+    @Test
+    fun otherDevicesKeepTheirDescriptionAndExistingLyrics() = withSession { fixture ->
+        val key = "android.media.metadata.LYRIC"
+        val description = MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION
+        onMain {
+            fixture.platform.setMetadata(metadata("song-1")
+                .putString(description, "Host description")
+                .putString(key, "Host lyrics").build())
+            fixture.publisher.setLyrics("song-1", TRANSLATED_PAYLOAD, lrc = "[00:00.000]Line")
+        }
+        await("Other devices should keep their existing fields") {
+            fixture.metadata.getString(key) == "Host lyrics" &&
+                fixture.metadata.getString(description) == "Host description" &&
+                fixture.metadata.getString("lyricInfo") == TRANSLATED_PAYLOAD
+        }
+    }
+
+    @Test
     fun externalLyricsPreserveSharingArtworkAndPlaybackAndRestoreTheLatestTitle() = withSession { fixture ->
         val bitmap = Bitmap.createBitmap(12, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.CYAN) }
         val state = state(PlaybackState.STATE_PAUSED, 2_500)
@@ -477,6 +565,7 @@ class SystemLyricsBridgeTest {
     private fun withSession(
         translationActionEnabled: Boolean = true,
         useExternalPlayer: Boolean = false,
+        xiaomiLyricsEnabled: Boolean = false,
         block: (Fixture) -> Unit,
     ) {
         val pcmBytes = 8_000 * 10 * 2
@@ -491,7 +580,8 @@ class SystemLyricsBridgeTest {
             val session = MediaSession.Builder(context, sessionPlayer)
                 .setId("system-lyrics-${SystemClock.elapsedRealtimeNanos()}")
                 .build()
-            Fixture(player, session, PlatformLyricsSessionAccess.get(session), ColorOsLyricsPublisher(context, session, translationActionEnabled = translationActionEnabled), file)
+            val publisher = ColorOsLyricsPublisher(context, session, translationActionEnabled, xiaomiLyricsEnabled)
+            Fixture(player, session, PlatformLyricsSessionAccess.get(session), publisher, file)
                 .also { player.setMediaItem(item("song-1", file)); player.prepare() }
         }
         try {
