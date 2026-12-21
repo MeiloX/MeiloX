@@ -10,6 +10,7 @@ import com.ljyh.mei.constants.LyricTranslationEnabledKey
 import com.ljyh.mei.constants.SystemLyricsEnabledKey
 import com.ljyh.mei.constants.BluetoothLyricsEnabledKey
 import com.ljyh.mei.data.model.MediaMetadata
+import com.ljyh.mei.data.model.mediaId
 import com.ljyh.mei.data.model.metadata
 import com.ljyh.mei.ui.model.LyricData
 import com.ljyh.mei.utils.dataStore
@@ -142,7 +143,7 @@ internal class SystemLyricsBridge(
     private fun syncTrack() {
         val current = player.currentMediaItem?.metadata
         if (current == metadata) return
-        if (current?.id != metadata?.id) generation++
+        if (current?.mediaId != metadata?.mediaId) generation++
         metadata = current
         publishedLyrics = null
         colorOsPublisher.setLyrics(null, null)
@@ -163,16 +164,18 @@ internal class SystemLyricsBridge(
             syncPlayback()
             return
         }
-        if (player.currentMediaItem?.mediaId != current.id.toString()) return
-        if (lyricManager.songId != current.id.toString()) return
+        if (player.currentMediaItem?.mediaId != current.mediaId) return
+        if (lyricManager.songId != current.lyricStorageKey()) return
         val data = lyricManager.lyricData.value
         if (!force && publishedLyrics === data) return
         publishedLyrics = data
         val song = current.toSystemLyricSong(data)
         superLyricPublisher.setSong(song, current.album.title, displayTranslation, displayRoma)
+        val lrc = song.toLineLrc()
         colorOsPublisher.setLyrics(
-            current.id.toString(),
-            song.toColorOsLyricInfo(context.packageName, generation),
+            current.mediaId,
+            song.toColorOsLyricInfo(context.packageName, generation, lrc),
+            lrc = lrc,
             hasTranslation = song.lyrics.orEmpty().any { !it.translation.isNullOrBlank() },
         )
         withProvider {
