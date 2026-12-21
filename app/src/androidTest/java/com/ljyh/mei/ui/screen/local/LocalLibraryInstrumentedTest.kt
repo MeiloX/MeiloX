@@ -90,10 +90,19 @@ class LocalLibraryInstrumentedTest {
             withTimeout(10_000) {
                 while (!isIndexedAudio(fixtureUri)) delay(50)
             }
+            val fixtureId = "local_${ContentUris.parseId(fixtureUri)}"
+            // Keep the indexed row visible while simulating a missing backing file.
+            val missing = LocalLibraryScanner(scannerContext, database) {
+                throw java.io.FileNotFoundException()
+            }.scan {}
+            assertTrue(missing.total > 0)
+            assertEquals(missing.total, missing.skipped)
+            assertEquals(0, missing.added)
+            assertEquals(null, database.songDao().getById(fixtureId))
+
             val scanner = LocalLibraryScanner(scannerContext, database)
             val progress = mutableListOf<LocalScanState>()
             val firstState = scanner.scan(progress::add)
-            val fixtureId = "local_${ContentUris.parseId(fixtureUri)}"
             val first = checkNotNull(database.songDao().getById(fixtureId))
             // This untagged WAV uses its file name; derived MediaStore tags can be read-only.
             assertEquals(title, first.title)
