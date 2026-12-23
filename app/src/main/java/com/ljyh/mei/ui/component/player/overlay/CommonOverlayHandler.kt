@@ -78,15 +78,18 @@ fun CommonOverlayHandler(
     val navController = LocalNavController.current
     val currentNavController by rememberUpdatedState(navController)
     val currentCollapsePlayer by rememberUpdatedState(collapsePlayer)
-    DisposableEffect(overlayHandler) {
+    DisposableEffect(overlayHandler, sheetState) {
         val openTrackDestination: (MoreAction, MediaMetadata) -> Unit = { action, metadata ->
+            val fromPlayer = action == MoreAction.COMMENT && sheetState?.isExpanded == true
+            val previousEntry = currentNavController.currentEntry
             val destination = if (action == MoreAction.COMMENT) Screen.Comment else Screen.SongWiki
             destination.navigate(currentNavController) {
                 addPath(android.net.Uri.encode(metadata.trackRef.trackId))
                 addQuery("providerId", android.net.Uri.encode(metadata.trackRef.providerId))
+                if (fromPlayer) addQuery("fromPlayer", "true")
             }
             overlayHandler.dismiss()
-            currentCollapsePlayer()
+            if (!fromPlayer || currentNavController.currentEntry == previousEntry) currentCollapsePlayer()
         }
         overlayHandler.onOpenTrackDestination = openTrackDestination
         onDispose {

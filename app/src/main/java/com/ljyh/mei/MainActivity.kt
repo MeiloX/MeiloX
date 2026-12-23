@@ -25,6 +25,8 @@ import androidx.activity.viewModels
 import io.github.neoruaa.glasmio.glass.render.configureGlassDynamicRange
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
@@ -168,6 +170,7 @@ import com.ljyh.mei.ui.navigation.rememberMeiloXNavigationScrollState
 import com.ljyh.mei.ui.navigation.bottomChromeReservation
 import com.ljyh.mei.ui.navigation.allowsBottomNavigation
 import com.ljyh.mei.ui.navigation.navigationRoute
+import com.ljyh.mei.ui.component.sheet.playerSheetSpring
 import com.ljyh.mei.ui.navigation.navigationTab
 import com.ljyh.mei.ui.navigation.usesTabMotion
 import com.ljyh.mei.ui.component.sheet.LocalMiniPlayerChromeMotion
@@ -1628,6 +1631,14 @@ class MainActivity : ComponentActivity() {
                                             ) {
                                                 // Retained entries must observe preferences loaded after recreation.
                                                 val entryNavigationItems = currentNavigationItems.value
+                                                if (meiRoute.route.isPlayerComments()) {
+                                                    // Reveal the composed comment page with the player's own motion.
+                                                    LaunchedEffect(meiRoute) {
+                                                        if (navController.currentEntry == meiRoute && playerBottomSheetState.isExpanded) {
+                                                            playerBottomSheetState.collapse(playerSheetSpring())
+                                                        }
+                                                    }
+                                                }
                                                 val currentWindowInsets = windowsInsetsState.value
                                                 val entryWindowInsets = if (LocalGlasmioHorizontalSafeAreaEnabled.current) currentWindowInsets
                                                     else currentWindowInsets.only(WindowInsetsSides.Vertical)
@@ -1795,7 +1806,10 @@ class MainActivity : ComponentActivity() {
                                         }
                                         val navTransitionSpec = remember(navigationLayoutDirection, density.density) {
                                             { scope: androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation3.scene.Scene<NavKey>> ->
-                                                if (scope.usesTabMotion()) {
+                                                val target = (scope.targetState.entries.last().contentKey as String).navigationRoute()
+                                                if (target.isPlayerComments()) {
+                                                    EnterTransition.None togetherWith ExitTransition.None
+                                                } else if (scope.usesTabMotion()) {
                                                     scope.homeAlphaTransition()
                                                 } else {
                                                     iosTransitionSpec<NavKey>(navigationLayoutDirection, density.density).invoke(scope)
@@ -2322,6 +2336,9 @@ private fun AnimatedBottomNavigationRow(
             .testTag("MeiloXBottomNavigationBounds"),
     )
 }
+
+private fun String.isPlayerComments(): Boolean =
+    startsWith("${Screen.Comment.route}/") && Uri.parse(this).getQueryParameter("fromPlayer") == "true"
 
 private fun playerAwareWindowInsetsForRoute(
     route: String,
