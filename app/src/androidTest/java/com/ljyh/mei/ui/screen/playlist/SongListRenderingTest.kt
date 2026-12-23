@@ -1,5 +1,10 @@
 package com.ljyh.mei.ui.screen.playlist
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import com.ljyh.mei.ui.component.home.PlaylistArtwork
+import java.io.File
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.material.icons.Icons
@@ -438,6 +443,42 @@ class SongListRenderingTest {
         compose.onNodeWithText("4:19").assertDoesNotExist()
         compose.runOnIdle { durationVisible.value = true }
         compose.onNodeWithText("4:19").assertIsDisplayed()
+    }
+
+    @Test
+    fun playlistArtworkShowsAnIconAndRecoversWithTrackArtwork() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val file = File.createTempFile("playlist-cover", ".png", instrumentation.targetContext.cacheDir)
+        try {
+            instrumentation.context.assets.open("download-tags/cover.png").use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+            val broken = "file://${file.path}.missing"
+            val fallback = mutableStateOf<String?>(null)
+            compose.setContent {
+                GlasmioTheme {
+                    Column {
+                        PlaylistArtwork(" ", Modifier.size(48.dp).testTag("empty"))
+                        PlaylistArtwork(broken, Modifier.size(48.dp).testTag("broken"), fallback.value)
+                    }
+                }
+            }
+            for (tag in listOf("empty", "broken")) {
+                val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+                val background = pixels[0, 0]
+                assertTrue("Missing icon for $tag", (0 until pixels.height).any { y ->
+                    (0 until pixels.width).any { x -> pixels[x, y] != background }
+                })
+            }
+            compose.runOnIdle { fallback.value = file.toURI().toString() }
+            compose.waitUntil(5_000) {
+                val pixels = compose.onNodeWithTag("broken").captureToImage().toPixelMap()
+                val color = pixels[pixels.width / 2, pixels.height / 2]
+                color.red in 0.45f..0.55f && color.green < 0.05f && color.blue in 0.45f..0.55f
+            }
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

@@ -86,6 +86,7 @@ import com.ljyh.mei.ui.component.AccountNameWithMembership
 import com.ljyh.mei.ui.component.CopyNamePopover
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.home.HomeCoverImage
+import com.ljyh.mei.ui.component.home.PlaylistArtwork
 import com.ljyh.mei.ui.component.home.LikedPlaylistArtwork
 import com.ljyh.mei.ui.component.item.framedMediaItems
 import com.ljyh.mei.utils.playlistCoverWithoutOverlays
@@ -351,12 +352,7 @@ fun AccountHomeScreen(viewModel: AccountHomeViewModel = hiltViewModel()) {
                             placeholder = { iconModifier ->
                                 SfIcon("heart.fill", null, iconModifier, tint = LocalGlassColors.current.accent, size = 24.dp)
                             },
-                        ) else AsyncImage(
-                            model = playlist.coverUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = artwork,
-                        )
+                        ) else PlaylistArtwork(playlist.coverUrl, artwork)
                     },
                     onClick = {
                         com.ljyh.mei.ui.screen.source.navigateSourceContent(navController, playlist.ref)

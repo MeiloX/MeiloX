@@ -216,11 +216,34 @@ internal fun LikedPlaylistArtwork(
     }
 }
 
+@Composable
+internal fun PlaylistArtwork(
+    cover: String?,
+    modifier: Modifier,
+    fallback: String? = null,
+    iconSize: Dp = 24.dp,
+    contentDescription: String? = null,
+) {
+    val primary = cover?.takeIf(String::isNotBlank)
+    var failed by remember(primary) { mutableStateOf(false) }
+    val alternate = fallback?.takeIf { it.isNotBlank() && it != primary }
+    HomeCoverImage(
+        model = if (failed || primary == null) alternate else primary,
+        modifier = modifier,
+        contentDescription = contentDescription,
+        placeholder = { iconModifier ->
+            SfIcon(SfSymbol.MusicNoteList, null, iconModifier, tint = LocalGlassColors.current.accent, size = iconSize)
+        },
+        onError = { failed = true },
+    )
+}
+
 /** Keeps the cover's geometry and placeholder stable during loading and failures. */
 @Composable
 internal fun HomeCoverImage(
     model: Any?,
     modifier: Modifier = Modifier,
+    contentDescription: String? = null,
     placeholder: @Composable (Modifier) -> Unit = { iconModifier ->
         SfIcon(
             symbol = SfSymbol.MusicNote,
@@ -244,7 +267,7 @@ internal fun HomeCoverImage(
         placeholder(Modifier.drawWithContent { if (!hasImage) drawContent() })
         AsyncImage(
             model = model,
-            contentDescription = null,
+            contentDescription = contentDescription,
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.Crop,
             onLoading = { state ->

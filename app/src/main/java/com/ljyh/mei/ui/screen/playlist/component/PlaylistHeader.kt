@@ -3,6 +3,7 @@ package com.ljyh.mei.ui.screen.playlist.component
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.home.homeArtworkBorder
 import com.ljyh.mei.ui.component.home.LikedPlaylistArtwork
+import com.ljyh.mei.ui.component.home.PlaylistArtwork
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -38,7 +39,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -54,7 +54,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.shapes.Capsule
 import com.ljyh.mei.R
@@ -498,40 +497,18 @@ private fun PlaylistCover(
                     useOriginalSize = true,
                 )
             }
-        } else
-            when (style) {
-                PlaylistCoverStyle.Cover ->
-                    AsyncImage(
-                        model = cover,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize(),
-                    )
-
-                PlaylistCoverStyle.FirstSongImage ->
-                    AsyncImage(
-                        model = coverList.firstOrNull() ?: cover,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize(),
-                    )
-
-                PlaylistCoverStyle.Combination -> {
-                    if (coverList.size < 5) {
-                        AsyncImage(
-                            model = cover,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    } else {
-                        FinalPerfectCollage(
-                            imageUrls = coverList,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    }
-                }
-            }
+        } else if (style == PlaylistCoverStyle.Combination && coverList.size >= 5) {
+            FinalPerfectCollage(imageUrls = coverList, modifier = Modifier.matchParentSize())
+        } else {
+            val trackCover = coverList.firstOrNull(String::isNotBlank)
+            val preferTrack = style == PlaylistCoverStyle.FirstSongImage
+            PlaylistArtwork(
+                cover = if (preferTrack) trackCover else cover,
+                fallback = if (preferTrack) cover else trackCover,
+                modifier = Modifier.matchParentSize(),
+                iconSize = 64.dp,
+            )
+        }
     }
 }
 

@@ -73,7 +73,7 @@ import com.ljyh.mei.utils.TimeUtils.formatDuration
 import com.ljyh.mei.ui.component.item.LandscapeMediaRow
 import com.ljyh.mei.ui.component.home.LikedPlaylistArtwork
 import com.ljyh.mei.constants.LibraryPlaylistArtworkSize
-import com.ljyh.mei.ui.component.playlist.PlayingImageView
+import com.ljyh.mei.ui.component.home.PlaylistArtwork
 import com.ljyh.mei.R
 import com.ljyh.mei.constants.PodcastsEnabledKey
 import com.ljyh.mei.data.model.toMediaMetadata
@@ -766,7 +766,7 @@ internal fun LibraryPlaylistRow(
         artworkSpacing = 16.dp,
         artwork = { coverModifier ->
             if (isLikedPlaylist) LikedPlaylistArtwork(image, coverModifier)
-            else PlayingImageView(image, false, coverModifier)
+            else PlaylistArtwork(image, coverModifier)
         },
     )
 }

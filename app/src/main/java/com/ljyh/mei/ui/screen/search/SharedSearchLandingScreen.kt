@@ -3,6 +3,7 @@ package com.ljyh.mei.ui.screen.search
 
 import com.ljyh.mei.ui.component.MeiloXProgressIndicator
 import com.ljyh.mei.ui.component.home.homeArtworkBorder
+import com.ljyh.mei.ui.component.home.PlaylistArtwork
 import com.ljyh.mei.ui.component.item.FixedCardCaption
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
 import android.net.Uri
@@ -40,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import coil3.compose.AsyncImage
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.ljyh.mei.R
 import com.ljyh.mei.constants.PodcastsEnabledKey
@@ -346,14 +345,14 @@ private fun SearchRecommendationCard(
     Column(
         modifier = Modifier.width(cardSize).clickable(onClick = onClick),
     ) {
-        AsyncImage(
-            model = playlist.artworkUrl,
+        PlaylistArtwork(
+            cover = playlist.artworkUrl,
             contentDescription = playlist.name,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(coverShape).homeArtworkBorder(coverShape),
-            contentScale = ContentScale.Crop,
+            iconSize = 32.dp,
         )
         val subtitle = playlist.copywriter?.takeIf(String::isNotBlank)
             ?: playlist.creatorNickname?.takeIf(String::isNotBlank)

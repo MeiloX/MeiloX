@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import com.ljyh.mei.data.model.mediaId
 import com.ljyh.mei.ui.screen.playlist.SongListDetailData
+import com.ljyh.mei.ui.component.home.PlaylistArtwork
 import com.ljyh.mei.ui.screen.playlist.SongListDetailScreen
 import com.ljyh.mei.ui.screen.playlist.SongListLandscapeLayout
 import com.ljyh.mei.ui.screen.playlist.DetailSelectionToolbar
@@ -172,8 +173,10 @@ internal fun LazyListScope.sourceContentItems(
         firstItemTopPadding = firstItemTopPadding, contentType = "source-content") { indexed, index ->
         val item = indexed.value
         val leading: @Composable () -> Unit = {
-            AsyncImage(item.artworkUrl, null, contentScale = ContentScale.Crop,
-                modifier = Modifier.size(44.dp).clip(if (item is SourceItem.ArtistItem) CircleShape else ContinuousRoundedRectangle(10.dp)))
+            val shape = if (item is SourceItem.ArtistItem) CircleShape else ContinuousRoundedRectangle(10.dp)
+            val artwork = Modifier.size(44.dp).clip(shape)
+            if (item is SourceItem.PlaylistItem) PlaylistArtwork(item.artworkUrl, artwork)
+            else AsyncImage(item.artworkUrl, null, contentScale = ContentScale.Crop, modifier = artwork)
         }
         val subtitleText = subtitle(item).takeIf(String::isNotBlank)
         if (item is SourceItem.TrackItem) {
@@ -527,9 +530,11 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
                     destructive = true, separatorBefore = true, enabled = !busy, onClick = { confirmDelete = true }))
             }
         }
+        val trackCover = if (ref is PlaylistRef) tracks.firstOrNull { it.artworkUrl.isNotBlank() }?.artworkUrl else null
         SongListDetailScreen(
             uiData = SongListDetailData(title = title, count = count,
-                cover = likedPlaylist?.artworkUrl ?: state.artworkUrl,
+                cover = likedPlaylist?.artworkUrl?.takeIf(String::isNotBlank) ?: state.artworkUrl.ifBlank { trackCover.orEmpty() },
+                coverList = listOfNotNull(trackCover),
                 creatorName = state.detail?.let(::sourceItemSubtitle).orEmpty(),
                 tracks = displayedMetadata, isSubscribed = saved == true, playCount = playlist?.playCount,
                 isLikedPlaylist = isLikedPlaylist),
