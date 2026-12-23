@@ -83,11 +83,13 @@ class DownloadLifecycleInstrumentedTest {
                         file.outputStream().use { output -> input.copyTo(output) }
                     }
                     val cover = assets.open("download-tags/cover.$imageType").use { it.readBytes() }
-                    SongMate.writeTagsWithCoverBytes("标题 Title", "Artist", "Album", cover, file.path, lyric)
+                    SongMate.writeTagsWithCoverBytes("标题 Title", "Artist/Guest", "Album", cover, file.path, lyric,
+                        albumArtist = "Artist")
                     assertEquals(format, detectAudioFileFormat(file)?.extension)
                     val saved = AudioFileIO.readAs(file, format).tag
                     assertEquals("标题 Title", saved.getFirst(FieldKey.TITLE))
-                    assertEquals("Artist", saved.getFirst(FieldKey.ARTIST))
+                    assertEquals("Artist/Guest", saved.getFirst(FieldKey.ARTIST))
+                    assertEquals("Artist", saved.getFirst(FieldKey.ALBUM_ARTIST))
                     assertEquals("Album", saved.getFirst(FieldKey.ALBUM))
                     assertEquals(lyric, saved.getFirst(FieldKey.LYRICS))
                     assertArrayEquals(cover, saved.firstArtwork?.binaryData)
@@ -98,8 +100,10 @@ class DownloadLifecycleInstrumentedTest {
                         assertEquals(16, saved.firstArtwork?.height)
                     }
                     // Invalid replacement art must leave the previously saved cover intact.
-                    SongMate.writeTagsWithCoverBytes("标题 Title", "Artist", "Album", byteArrayOf(1), file.path, lyric)
-                    assertArrayEquals(cover, AudioFileIO.readAs(file, format).tag.firstArtwork?.binaryData)
+                    SongMate.writeTagsWithCoverBytes("标题 Title", "Artist/Guest", "Album", byteArrayOf(1), file.path, lyric)
+                    val updated = AudioFileIO.readAs(file, format).tag
+                    assertArrayEquals(cover, updated.firstArtwork?.binaryData)
+                    assertEquals("Artist", updated.getFirst(FieldKey.ALBUM_ARTIST))
                 } finally { file.delete() }
             }
         }
@@ -258,7 +262,7 @@ class DownloadLifecycleInstrumentedTest {
             assertNull("A persisted plugin must start absent from the live registry", sources.sourceRouter().registry.provider(pluginId))
             DownloadManager.enqueue(context, listOf(SongDownloadInfo(
                 songId, null, "Download startup fixture", listOf("Fixture"), "Fixture", "", 0,
-                quality = "standard", originTrackRef = ref,
+                quality = "standard", originTrackRef = ref, albumArtist = "Album artist",
             )), "Lifecycle fixture", downloadPath = "Music/MeiloX-test-fixtures")
             requestId = db.downloadDao().getBySongId(songId)?.requestId
             val completed = withTimeout(30_000) {
@@ -276,6 +280,10 @@ class DownloadLifecycleInstrumentedTest {
             assertEquals(pluginId, db.songDao().getById(songId)?.providerId)
             val uri = Uri.parse(checkNotNull(db.songDao().getById(songId)?.path))
             val contents = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() }
+            android.media.MediaMetadataRetriever().use { metadata ->
+                metadata.setDataSource(context, uri)
+                assertEquals("Album artist", metadata.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST))
+            }
             assertEquals("flac", completed.fileType)
             assertEquals("standard", completed.actualQuality)
             awaitWorkFinished(checkNotNull(requestId))

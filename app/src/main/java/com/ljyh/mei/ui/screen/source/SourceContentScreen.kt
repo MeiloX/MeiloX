@@ -347,11 +347,13 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
             onDispose { bulkJob?.cancel(); orderJob?.cancel(); selection.finish() }
         }
         suspend fun download(snapshot: SourceDetailTracks, quality: MusicQuality) {
+            val albumArtist = album?.takeIf { it.ref == snapshot.ref }?.artists
+                ?.map { it.name.trim() }?.filter(String::isNotEmpty)?.joinToString("/")?.ifBlank { null }
             val songs = snapshot.tracks.distinctBy { it.ref }.map { track ->
                 SongDownloadInfo(songId = TrackRefCodec.storageKey(track.ref), url = null,
                     songTitle = track.title, songArtist = track.artists.map { it.name }, songAlbum = track.album.title,
                     songCover = track.artworkUrl, duration = track.durationMs, quality = quality.text,
-                    originTrackRef = track.ref)
+                    originTrackRef = track.ref, albumArtist = albumArtist)
             }
             viewModel.ensureDetailCurrent(snapshot)
             val queued = DownloadManager.enqueue(context, songs, snapshot.title,

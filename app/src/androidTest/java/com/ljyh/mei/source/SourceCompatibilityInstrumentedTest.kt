@@ -735,7 +735,7 @@ class SourceCompatibilityInstrumentedTest {
             }
             val db = AppDatabase.openDatabase(context, name).also { migrated = it }
             val sqlite = db.openHelper.writableDatabase
-            assertEquals(21, sqlite.version)
+            assertEquals(22, sqlite.version)
             val downloaded = checkNotNull(db.songDao().getById("42"))
             assertEquals("netease", downloaded.providerId)
             assertEquals("42", downloaded.providerTrackId)
@@ -760,6 +760,7 @@ class SourceCompatibilityInstrumentedTest {
             assertEquals(verified.qid, db.cachedLyricDao().get("42").first()!!.qqSongId)
             assertEquals(verified, db.qqSongDao().getSong("42").first())
             val download = checkNotNull(db.downloadDao().getBySongId("42"))
+            assertNull(download.albumArtist)
             assertEquals("", download.requestId)
             assertEquals("netease", download.actualAudioProviderId)
             assertNull(download.actualQuality)

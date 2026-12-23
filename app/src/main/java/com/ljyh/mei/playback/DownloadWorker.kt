@@ -279,7 +279,7 @@ class DownloadWorker(
             }.getOrNull()
             try {
                 SongMate.writeTagsWithCoverBytes(task.songTitle, task.songArtist, task.songAlbum,
-                    coverBytes, tempFile.absolutePath, lyric.await())
+                    coverBytes, tempFile.absolutePath, lyric.await(), albumArtist = task.albumArtist)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -631,4 +631,5 @@ data class SongDownloadInfo(
     val lyric: String = "",
     val originTrackRef: TrackRef? = null,
     val resolution: PlaybackResolution? = null,
+    val albumArtist: String? = null,
 )

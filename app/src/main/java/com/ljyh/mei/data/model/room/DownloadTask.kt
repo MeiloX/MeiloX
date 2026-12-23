@@ -25,4 +25,5 @@ data class DownloadTask(
     @ColumnInfo(defaultValue = "'netease'") val actualAudioProviderId: String = "netease",
     @ColumnInfo(defaultValue = "'netease'") val actualProviderInstanceId: String = "netease",
     val actualQuality: String? = null,
+    val albumArtist: String? = null,
 )
