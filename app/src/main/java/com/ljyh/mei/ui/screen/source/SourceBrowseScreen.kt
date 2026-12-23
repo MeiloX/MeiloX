@@ -1081,12 +1081,16 @@ fun SourceLibraryScreen(
                             }
                         }
                     }
-                    if (page == LibraryPage.Songs && filtered.isNotEmpty()) item("source-library-play-all") {
+                    val canPlay = filteredTracks.isNotEmpty()
+                    val loadingSongs = combined.loading && query.text.isBlank() && combined.error == null
+                    if (page == LibraryPage.Songs && (canPlay || loadingSongs)) item("source-library-play-all") {
                         LibraryShareIndication(shareContent) {
                             GlasmioGroupedList(Modifier.padding(bottom = 12.dp)) {
                                 GlasmioListRow(title = stringResource(R.string.library_play_all), systemName = "play.fill", showTopSeparator = false,
+                                    enabled = canPlay,
                                     onClick = { playVisible(filteredTracks, 0, randomStart = true) })
                                 if (hasRadio) GlasmioListRow(title = stringResource(R.string.library_heart_mode), systemName = "heart.circle.fill",
+                                    enabled = canPlay,
                                     onClick = { player?.fmStart(filteredTracks.randomOrNull()?.ref?.trackId, selectedId) })
                             }
                         }
