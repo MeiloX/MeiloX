@@ -179,6 +179,15 @@ class LocalLibraryInstrumentedTest {
             assertEquals(rescanned.path, fallback.resource.uri)
             assertArrayEquals(audio, checkNotNull(resolver.openInputStream(android.net.Uri.parse(fallback.resource.uri))).use { it.readBytes() })
 
+            LocalLibraryScanner(scannerContext, database) { throw SecurityException() }.scan {}
+            assertEquals(first.path, database.songDao().getById(fixtureId)?.path)
+
+            // A stale index entry can outlive the file, then become readable again.
+            LocalLibraryScanner(scannerContext, database) { throw java.io.FileNotFoundException() }.scan {}
+            assertEquals(null, database.songDao().getById(fixtureId)?.path)
+            scanner.scan {}
+            assertEquals(first.path, database.songDao().getById(fixtureId)?.path)
+
             // A cursor opened before deletion must not restore a cleared local path.
             database.songDao().updatePath(fixtureId, null)
             var deletedDuringScan = false
@@ -190,6 +199,16 @@ class LocalLibraryInstrumentedTest {
             }
             assertTrue(deletedDuringScan)
             assertEquals(null, database.songDao().getById(fixtureId)?.path)
+
+            // Restore the pre-deletion record to simulate a library scanned before external removal.
+            database.songDao().updatePath(fixtureId, first.path)
+            scanner.scan {}
+            assertFalse(database.songDao().getLocalSongs().first().any { it.id == fixtureId })
+            val retained = checkNotNull(database.songDao().getById(fixtureId))
+            assertEquals(null, retained.path)
+            assertEquals(candidate.title, retained.title)
+            assertEquals(playedAt, database.historyDao().getHistory().first()
+                .filter { it.song.id == fixtureId }.map { it.playedAt }.sorted())
         } catch (error: Throwable) {
             primaryFailure = error
             throw error

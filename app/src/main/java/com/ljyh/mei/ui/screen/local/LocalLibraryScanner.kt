@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileDescriptor
+import java.io.FileNotFoundException
 import java.io.IOException
 
 data class LocalScanState(
@@ -60,6 +61,7 @@ internal class LocalLibraryScanner(
         )
         var state = LocalScanState(isScanning = true)
         onProgress(state)
+        val unverifiedPaths = database.songDao().getScannedPaths("$collection/").toMutableSet()
         val cursor = context.contentResolver.query(
             collection, projection,
             "${MediaStore.Audio.Media.IS_PENDING} = 0 AND ${MediaStore.Audio.Media.SIZE} > 0 AND ${MediaStore.Audio.Media.DURATION} > 0",
@@ -97,6 +99,7 @@ internal class LocalLibraryScanner(
                     )
                     // MediaStore may still list a deleted file. Only tags are optional.
                     val scanned = openAudio(uri)?.use { audio ->
+                        unverifiedPaths.remove(path)
                         val known = database.songDao().getByPath(path)
                             ?: legacyPath.takeIf(String::isNotBlank)?.let { database.songDao().getByPath(it) }
                             ?: database.songDao().getById(localId)
@@ -133,7 +136,31 @@ internal class LocalLibraryScanner(
                 onProgress(state)
             }
         }
+        reconcileMissingAudio(unverifiedPaths)
         state.copy(isScanning = false, message = "扫描完成，新增 ${state.added} 首歌曲").also(onProgress)
+    }
+
+    private suspend fun reconcileMissingAudio(paths: Set<String>) {
+        // The scan filters out pending and unindexed audio. Verify absence before detaching a path.
+        val missing = paths.filter { path ->
+            currentCoroutineContext().ensureActive()
+            try {
+                openAudio(Uri.parse(path))?.close()
+                false
+            } catch (_: FileNotFoundException) {
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: IOException) {
+                false
+            }
+        }
+        if (missing.isEmpty()) return
+        localAudioPublicationMutex.withLock {
+            database.withTransaction {
+                for (path in missing) database.songDao().clearScannedPath(path)
+            }
+        }
     }
 
     private fun readMetadata(song: Song, fd: FileDescriptor, readArtwork: Boolean): Song {

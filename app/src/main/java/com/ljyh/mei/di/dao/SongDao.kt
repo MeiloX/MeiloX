@@ -22,6 +22,12 @@ interface SongDao {
     @Query("SELECT * FROM song WHERE path IS NOT NULL AND path != ''")
     fun getLocalSongs(): Flow<List<Song>>
 
+    @Query("SELECT path FROM song WHERE sourceType = 'LOCAL' AND path LIKE :prefix || '%'")
+    suspend fun getScannedPaths(prefix: String): List<String>
+
+    @Query("UPDATE song SET path = NULL, updatedAt = :time WHERE sourceType = 'LOCAL' AND path = :path")
+    suspend fun clearScannedPath(path: String, time: Long = System.currentTimeMillis())
+
     @Query("SELECT * FROM song WHERE path = :path LIMIT 1")
     suspend fun getByPath(path: String): Song?
 
