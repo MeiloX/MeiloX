@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.foundation.Image
 import com.ljyh.mei.ui.component.player.LocalPlayerArtwork
 import com.ljyh.mei.ui.component.player.PlayerArtworkTransition
@@ -888,6 +889,16 @@ internal fun Modifier.playerArtworkAppearance(
         }
         shape = cachedShadowShape
         clip = false
+    }.graphicsLayer {
+        // Rasterize the continuous clip once at native size. Keep the layer on the
+        // pixel grid and apply fractional placement inside it to avoid a second filter.
+        val bounds = frame().bounds
+        if (bounds.size == size) {
+            translationX = -(bounds.left % 1f)
+            translationY = -(bounds.top % 1f)
+            outsets = LayerOutsets(right = 1.dp, bottom = 1.dp)
+            compositingStrategy = CompositingStrategy.Offscreen
+        }
     }.drawWithContent {
         val current = frame()
         val scale = (current.bounds.width / size.width.coerceAtLeast(1f)).coerceAtLeast(0.001f)
@@ -909,8 +920,11 @@ internal fun Modifier.playerArtworkAppearance(
             cachedClipDirection = layoutDirection
         }
         // A single contour avoids seams between independently rasterized clips.
-        clipPath(artworkOutline) {
-            this@drawWithContent.drawContent()
+        val offset = if (current.bounds.size == size) current.bounds.topLeft else Offset.Zero
+        translate(offset.x % 1f, offset.y % 1f) {
+            clipPath(artworkOutline) {
+                this@drawWithContent.drawContent()
+            }
         }
     }
 }

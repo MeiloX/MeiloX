@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.LayerOutsets
@@ -1943,6 +1944,31 @@ class AppleMusicTitleRenderingTest {
         for (x in listOf(24, 72)) for (y in listOf(24, 72)) {
             assertTrue("The ready painter must fill the same square",
                 loaded[loaded.width * x / 96, loaded.height * y / 96].blue > 0.8f)
+        }
+    }
+
+    @Test fun nativeArtworkKeepsPixelDetailAtHalfPixelPlacement() {
+        compose.setContent {
+            val side = with(LocalDensity.current) { 64.dp.roundToPx().toFloat() }
+            val bounds = Rect(Offset(8.5f, 8.5f), Size(side, side))
+            val frame = AppleMusicArtworkFrame(bounds, cornerRadius = 8f, shadowElevation = 0f)
+            Box(Modifier.size(96.dp).background(Color.Magenta).testTag("native_cover")) {
+                Box(
+                    Modifier.size(64.dp).graphicsLayer {
+                        translationX = bounds.left
+                        translationY = bounds.top
+                    }.playerArtworkAppearance({ frame }, { 1f }).background(Color.Black).drawBehind {
+                        // The half-pixel placement puts these one-pixel bars on the display grid.
+                        for (x in 16 until 32 step 2) {
+                            drawRect(Color.White, Offset(x - 0.5f, 0f), Size(1f, size.height))
+                        }
+                    },
+                )
+            }
+        }
+        val pixels = compose.onNodeWithTag("native_cover").captureToImage().toPixelMap()
+        for (x in 16 until 32) {
+            assertEquals("Column $x", if (x % 2 == 0) 1f else 0f, pixels[x + 8, 32].green, 0.02f)
         }
     }
 
