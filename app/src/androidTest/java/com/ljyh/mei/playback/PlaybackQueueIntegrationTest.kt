@@ -95,6 +95,11 @@ class PlaybackQueueIntegrationTest {
             val uri = ArtworkContentProvider.browseUri(file.absolutePath)
             val cover = context.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) }
             assertEquals(Color.MAGENTA, checkNotNull(cover).getPixel(0, 0))
+            val missing = ArtworkContentProvider.browseUri(file.absolutePath + ".missing")
+            val fallback = context.contentResolver.openInputStream(missing)!!.use { it.readBytes() }
+            val placeholder = context.resources.openRawResource(com.ljyh.mei.R.raw.ic_aa_artwork_placeholder)
+                .use { it.readBytes() }
+            assertTrue(placeholder.contentEquals(fallback))
         } finally {
             file.delete()
         }

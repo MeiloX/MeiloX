@@ -48,7 +48,7 @@ class ArtworkContentProvider : ContentProvider() {
                     if (image != null) {
                         image.toBitmap().compress(Bitmap.CompressFormat.PNG, 100, stream)
                     } else {
-                        context.resources.openRawResource(R.drawable.ic_aa_artwork_placeholder).use { it.copyTo(stream) }
+                        context.resources.openRawResource(R.raw.ic_aa_artwork_placeholder).use { it.copyTo(stream) }
                     }
                 }
             } catch (_: IOException) {

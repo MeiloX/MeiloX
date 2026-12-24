@@ -584,7 +584,7 @@ internal class AndroidAutoLibrary(
     private fun playlistBrowseItem(playlist: SourcePlaylist, groupTitle: String?): MediaItem {
         val subtitle = playlist.subtitle?.takeIf { it.isNotBlank() }
             ?: playlist.trackCount.takeIf { it > 0 }?.let {
-                context.getString(R.string.android_auto_track_count, it)
+                context.resources.getQuantityString(R.plurals.android_auto_track_count, it, it)
             }
             ?: playlist.creatorName.takeIf { it.isNotBlank() }
         val extras = Bundle().apply {
@@ -605,7 +605,7 @@ internal class AndroidAutoLibrary(
     private fun albumBrowseItem(album: SourceAlbumInfo, groupTitle: String?): MediaItem {
         val subtitle = album.artists.joinToString(" / ") { it.name }.takeIf { it.isNotBlank() }
             ?: album.trackCount.takeIf { it > 0 }?.let {
-                context.getString(R.string.android_auto_track_count, it)
+                context.resources.getQuantityString(R.plurals.android_auto_track_count, it, it)
             }
         val extras = Bundle().apply {
             if (!groupTitle.isNullOrBlank()) {
