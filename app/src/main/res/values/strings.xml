@@ -1366,4 +1366,11 @@
     <string name="source_feed_categories">Categories</string>
     <string name="source_empty_home">No recommendations yet</string>
     <string name="source_empty_discover">Nothing to discover yet</string>
+    <string name="android_auto_login_required">Please sign in on your phone</string>
+    <string name="android_auto_empty">Nothing here yet</string>
+    <string name="android_auto_error">Unable to load</string>
+    <plurals name="android_auto_track_count">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
 </resources>

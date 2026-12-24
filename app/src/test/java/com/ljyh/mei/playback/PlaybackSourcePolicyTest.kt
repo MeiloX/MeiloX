@@ -6,6 +6,7 @@ import com.ljyh.mei.constants.MusicQuality
 import com.ljyh.mei.source.api.*
 import com.ljyh.mei.data.model.SongUrl
 import com.ljyh.mei.data.model.isFullSourceFor
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -14,6 +15,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackSourcePolicyTest {
+    @Test
+    fun carCollectionsFollowRawOffsetsAndCursorsAndStopOnRepeatedCursors() = runBlocking {
+        val items = collectSourcePages { request ->
+            assertEquals(request.offset.takeIf { it > 0 }?.toString(), request.cursor)
+            val end = minOf(request.offset + request.limit, 235)
+            SourcePage((request.offset until end).toList(), end < 235, end.toString())
+        }
+        assertEquals((0 until 235).toList(), items)
+        assertTrue(collectSourcePages<Int> { SourcePage(emptyList()) }.isEmpty())
+        val failure = runCatching {
+            collectSourcePages { page ->
+                check(page.offset < 2)
+                SourcePage(listOf(page.offset), hasMore = true, nextCursor = "repeat")
+            }
+        }.exceptionOrNull()
+        assertEquals(SourceErrorCode.INVALID_RESPONSE, (failure as SourceException).code)
+    }
+
     @Test
     fun initialSourceBindingAndQueueSelectionDoNotCancelRestoredPreparation() {
         fun source(id: String) = object : MusicProvider {

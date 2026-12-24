@@ -29,7 +29,13 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
 
+    <queries>
+        <package android:name="com.google.android.gms" />
+    </queries>
+
+    <!-- Media3 forwards legacy onPlayFromSearch to onSetMediaItems via RequestMetadata. -->
     <application
+        tools:ignore="MissingOnPlayFromSearch"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -54,6 +60,17 @@
         <meta-data android:name="lyricon_module_description" android:value="@string/system_lyrics_description" />
         <meta-data android:name="lyricon_module_tags" android:resource="@array/lyricon_module_tags" />
         <meta-data android:name="io.github.andrealtb.lockscreenlyrics.OPLUS_MEDIA_HISTORY" android:value="true" />
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <meta-data
+            android:name="com.google.android.gms.car.notification.SmallIcon"
+            android:resource="@drawable/ic_notification_app" />
+        <provider
+            android:name=".playback.ArtworkContentProvider"
+            android:authorities="${applicationId}.aa.artwork"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -316,6 +333,9 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
             </intent-filter>
         </service>
 

@@ -16,4 +16,7 @@
     <color name="widget_apple_gradient_start">#FB5C74</color>
     <color name="widget_apple_gradient_end">#FA233B</color>
     <color name="widget_apple_header">#FFFFFF</color>
+    <!-- Android Auto fixed brand accent (not per-cover dynamic) -->
+    <color name="aa_brand_red_light">#FF3B30</color>
+    <color name="aa_brand_red_dark">#FF4245</color>
 </resources>

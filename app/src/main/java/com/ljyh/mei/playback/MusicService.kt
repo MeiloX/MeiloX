@@ -8,6 +8,8 @@ import androidx.core.app.NotificationManagerCompat
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.media.audiofx.AudioEffect
 import android.net.ConnectivityManager
 import android.os.Binder
@@ -66,6 +68,7 @@ import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionToken
 import coil3.SingletonImageLoader
@@ -97,6 +100,7 @@ import com.ljyh.mei.constants.RepeatModeKey
 import com.ljyh.mei.constants.UserAgent
 import com.ljyh.mei.data.model.MediaMetadata
 import com.ljyh.mei.data.model.metadata
+import com.google.common.collect.ImmutableList
 import com.ljyh.mei.data.model.room.PlaylistType
 import com.ljyh.mei.data.model.room.Song
 import com.ljyh.mei.data.model.toMediaItem
@@ -265,6 +269,8 @@ class MusicService : MediaLibraryService(),
 
     @Inject
     lateinit var historyRepository: HistoryRepository
+
+    private lateinit var androidAutoLibrary: AndroidAutoLibrary
 
     @Inject
     lateinit var songRepository: SongRepository
@@ -463,6 +469,14 @@ class MusicService : MediaLibraryService(),
         }
         listenTogetherStore.attachPlayer(player)
         val singletonImageLoader = SingletonImageLoader.get(this)
+        androidAutoLibrary = AndroidAutoLibrary(
+            context = this,
+            scope = scope,
+            sourceRouter = sourceRouter,
+            sourcePreferences = sourcePreferences,
+            historyRepository = historyRepository,
+            songRepository = songRepository,
+        )
         mediaSession = MediaLibrarySession.Builder(this, ExternalMediaPlayer(player), LibrarySessionCallback())
             .setSessionExtras(Bundle().apply {
                 putBoolean(MediaConstants.EXTRAS_KEY_SLOT_RESERVATION_SEEK_TO_PREV, true)
@@ -519,12 +533,18 @@ class MusicService : MediaLibraryService(),
             }
         }
         scope.launch {
-            sourceRouter.contentRevision.collect { refreshNotificationLike(force = true) }
+            sourceRouter.contentRevision.collect {
+                androidAutoLibrary.invalidate()
+                refreshNotificationLike(force = true)
+            }
         }
         scope.launch {
             combine(sourcePreferences.settings.map { it.preferredBrowseProvider }.distinctUntilChanged(),
                 sourceRouter.registry.revision) { preferred, _ -> preferred }
-                .collect { preferred -> if (!isRestoringPlayback) publishWidgetPlayback(preferred) }
+                .collect { preferred ->
+                    androidAutoLibrary.invalidate()
+                    if (!isRestoringPlayback) publishWidgetPlayback(preferred)
+                }
         }
         systemLyricsBridge = SystemLyricsBridge(this, player, lyricManager, mediaSession)
         flymeLyricsPublisher = FlymeStatusBarLyricsPublisher(this, player, lyricManager, flymeNotificationProvider)
@@ -1632,22 +1652,104 @@ class MusicService : MediaLibraryService(),
         }
     }
 
-    private inner class LibrarySessionCallback : MediaLibrarySession.Callback {
+    internal inner class LibrarySessionCallback : MediaLibrarySession.Callback {
+        private fun isVerifiedAutoHost(controller: MediaSession.ControllerInfo): Boolean {
+            if (!controller.isPackageNameVerified || controller.packageName != "com.google.android.projection.gearhead") return false
+            // Bind the caller UID to the device's preinstalled Google Play services signer.
+            return try {
+                val gms = packageManager.getApplicationInfo("com.google.android.gms", 0)
+                gms.flags and ApplicationInfo.FLAG_SYSTEM != 0 &&
+                    packageManager.checkSignatures(controller.uid, gms.uid) == PackageManager.SIGNATURE_MATCH
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+        }
+
+        private fun isTrusted(controller: MediaSession.ControllerInfo): Boolean =
+            controller.isTrusted || controller.uid == applicationInfo.uid
+
+        private fun canAccessLibrary(controller: MediaSession.ControllerInfo): Boolean =
+            isTrusted(controller) || isVerifiedAutoHost(controller)
+
         override fun onConnectAsync(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.ConnectionResult> {
-            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).apply {
-                setAvailablePlayerCommands(externalTransportCommands(build().availablePlayerCommands))
+            val trusted = isTrusted(controller)
+            val sessionCommands = when {
+                trusted -> MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                    .add(SessionCommand(NOTIFICATION_LEFT_COMMAND, Bundle.EMPTY))
+                    .add(SessionCommand(NOTIFICATION_RIGHT_COMMAND, Bundle.EMPTY))
+                    .build()
+                isVerifiedAutoHost(controller) -> MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                else -> MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_SESSION_COMMANDS
             }
-            if (!controller.isTrusted && controller.packageName != packageName) {
-                return Futures.immediateFuture(result.build())
+            val playerCommands = externalTransportCommands(
+                if (trusted) MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+                else MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_PLAYER_COMMANDS,
+            )
+            return Futures.immediateFuture(
+                MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                    .setAvailableSessionCommands(sessionCommands)
+                    .setAvailablePlayerCommands(playerCommands)
+                    .build(),
+            )
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: MediaLibraryService.LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            androidAutoLibrary.onGetLibraryRoot(params)
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: MediaLibraryService.LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            androidAutoLibrary.onGetChildren(browser, parentId, page, pageSize, params)
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            androidAutoLibrary.onGetItem(browser, mediaId)
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: MediaLibraryService.LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> =
+            androidAutoLibrary.onSearch(session, browser, query, params)
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: MediaLibraryService.LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> =
+            androidAutoLibrary.onGetSearchResult(browser, query, page, pageSize, params)
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> {
+            if (!canAccessLibrary(controller)) {
+                return Futures.immediateFailedFuture(UnsupportedOperationException("Queue editing denied"))
             }
-            val commands = result.build().availableSessionCommands.buildUpon()
-                .add(SessionCommand(NOTIFICATION_LEFT_COMMAND, Bundle.EMPTY))
-                .add(SessionCommand(NOTIFICATION_RIGHT_COMMAND, Bundle.EMPTY))
-                .build()
-            return Futures.immediateFuture(result.setAvailableSessionCommands(commands).build())
+            if (controller.uid == applicationInfo.uid && mediaItems.all { it.localConfiguration != null }) {
+                return Futures.immediateFuture(mediaItems)
+            }
+            return androidAutoLibrary.resolvePlayableItems(mediaItems)
         }
 
         override fun onSetMediaItems(
@@ -1657,16 +1759,21 @@ class MusicService : MediaLibraryService(),
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            if (controller.packageName != packageName ||
+            val external = controller.uid != applicationInfo.uid ||
+                mediaItems.any { it.localConfiguration == null || AndroidAutoLibrary.TRACK_SEP in it.mediaId } ||
                 controller.controllerVersion == MediaSession.ControllerInfo.LEGACY_CONTROLLER_VERSION
-            ) {
+            if (external) {
+                // Prefer in-queue selection when the tapped item is already in the player queue.
                 externalQueueSelection(player, mediaItems, startPositionMs)?.let {
                     return Futures.immediateFuture(it)
                 }
+                if (!canAccessLibrary(controller)) {
+                    return Futures.immediateFailedFuture(UnsupportedOperationException("Only existing queue items may be selected"))
+                }
+                // AA browse tap: expand parent container (playlist/album/…) into the full queue.
+                return androidAutoLibrary.resolveSetMediaItems(mediaItems, startIndex, startPositionMs)
             }
-            if (!controller.isTrusted && controller.packageName != packageName) {
-                return Futures.immediateFailedFuture(UnsupportedOperationException("Only existing queue items may be selected"))
-            }
+            // Own-app UI already passes fully described ListQueue items — leave unchanged.
             return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
         }
 
@@ -1676,6 +1783,9 @@ class MusicService : MediaLibraryService(),
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
+            if (!isTrusted(controller)) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+            }
             val action = when (customCommand.customAction) {
                 NOTIFICATION_LEFT_COMMAND -> notificationLeftAction
                 NOTIFICATION_RIGHT_COMMAND -> notificationRightAction
