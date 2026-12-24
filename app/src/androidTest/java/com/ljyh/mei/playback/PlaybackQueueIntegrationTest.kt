@@ -4,6 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Bundle
@@ -18,7 +21,11 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.session.MediaBrowser
+import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
 import androidx.media3.session.PlatformLyricsSessionAccess
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -75,6 +82,113 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackQueueIntegrationTest {
+    @Test
+    fun carArtworkPreservesSignedUrlsAndStreamsLocalCovers() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val signed = "https://example.org/cover?signature=a%2Bb%3D&size=small&size=large"
+        assertEquals(signed, ArtworkContentProvider.browseUri(signed).lastPathSegment)
+        val file = File.createTempFile("local-cover-", ".png", context.cacheDir)
+        try {
+            val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.MAGENTA)
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val uri = ArtworkContentProvider.browseUri(file.absolutePath)
+            val cover = context.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it) }
+            assertEquals(Color.MAGENTA, checkNotNull(cover).getPixel(0, 0))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun untrustedControllersCanSelectExistingTracksButCannotBrowseOrReplaceTheQueue() {
+        withServiceQueue { _, binder, items ->
+            val service = binder.service
+            val controller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                "com.google.android.projection.gearhead", 1, 2000,
+                1, 1, false, Bundle.EMPTY, true,
+            )
+            onMain {
+                val session = service.onGetSession(controller)
+                val callback = service.LibrarySessionCallback()
+                val result = callback.onConnectAsync(session, controller).get()
+                assertFalse(result.availableSessionCommands.contains(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN))
+                assertFalse(result.availableSessionCommands.contains(SessionCommand.COMMAND_CODE_LIBRARY_SEARCH))
+                assertFalse(result.availablePlayerCommands.contains(Player.COMMAND_CHANGE_MEDIA_ITEMS))
+                assertTrue(result.availablePlayerCommands.contains(Player.COMMAND_PLAY_PAUSE))
+                service.player.setMediaItems(items.take(2))
+                val selected = callback.onSetMediaItems(session, controller, listOf(items[1]), 0, 0L).get()
+                assertEquals(1, selected.startIndex)
+                assertEquals(2, selected.mediaItems.size)
+                val denied = callback.onSetMediaItems(session, controller, listOf(items[2]), 0, 0L)
+                assertTrue(runCatching { denied.get() }.exceptionOrNull()?.cause is UnsupportedOperationException)
+            }
+        }
+    }
+
+    @Test
+    fun carBrowserResolvesFoldersTracksSearchAndQueueSelection() {
+        withServiceQueue { context, binder, items ->
+            val preferences = binder.service.sourcePreferences
+            val previous = runBlocking { preferences.snapshot() }
+            val notified = CountDownLatch(1)
+            val query = "Transport fixture"
+            val connection = onMain {
+                val token = SessionToken(context, ComponentName(context, MusicService::class.java))
+                MediaBrowser.Builder(context, token).setListener(object : MediaBrowser.Listener {
+                    override fun onSearchResultChanged(
+                        browser: MediaBrowser, query: String, itemCount: Int, params: LibraryParams?,
+                    ) {
+                        if (itemCount == 3) notified.countDown()
+                    }
+                }).buildAsync()
+            }
+            try {
+                runBlocking { preferences.update { it.copy(preferredSearchProvider = ProviderIds.LOCAL) } }
+                val browser = connection.get(10, TimeUnit.SECONDS)
+                val root = onMain { browser.getLibraryRoot(null) }.get(10, TimeUnit.SECONDS).value!!
+                val tabs = onMain { browser.getChildren(root.mediaId, 0, 10, null) }.get(10, TimeUnit.SECONDS).value!!
+                assertEquals(4, tabs.size)
+                val folder = onMain { browser.getItem(tabs.first().mediaId) }.get(10, TimeUnit.SECONDS).value!!
+                assertEquals(true, folder.mediaMetadata.isBrowsable)
+                val tracks = onMain { browser.getChildren(AndroidAutoLibrary.LIB_DOWNLOADS, 0, 10, null) }
+                    .get(10, TimeUnit.SECONDS).value!!
+                val selected = tracks.first { it.mediaMetadata.title == "Transport fixture 2" }
+                val result = onMain { browser.getItem(selected.mediaId) }.get(10, TimeUnit.SECONDS).value!!
+                assertEquals(selected.mediaId, result.mediaId)
+                assertEquals(true, result.mediaMetadata.isPlayable)
+                onMain { browser.setMediaItem(MediaItem.Builder().setMediaId(selected.mediaId).build()) }
+                val player = binder.service.player
+                await("the selected local track and its siblings") {
+                    player.mediaItemCount == 3 && player.currentMediaItem?.mediaId == items[1].mediaId
+                }
+                onMain { browser.search(query, null) }.get(10, TimeUnit.SECONDS)
+                assertTrue(notified.await(10, TimeUnit.SECONDS))
+                val page = onMain { browser.getSearchResult(query, 1, 2, null) }.get(10, TimeUnit.SECONDS).value!!
+                assertEquals(1, page.size)
+                val voice = MediaItem.RequestMetadata.Builder().setSearchQuery("$query 3").build()
+                onMain { browser.setMediaItem(MediaItem.Builder().setRequestMetadata(voice).build()) }
+                await("voice search to select its only match") {
+                    player.mediaItemCount == 1 && player.currentMediaItem?.mediaId == items[2].mediaId
+                }
+                val platform = onMain {
+                    val caller = MediaSession.ControllerInfo.createTestOnlyControllerInfo(
+                        context.packageName, android.os.Process.myPid(), android.os.Process.myUid(),
+                        1, 1, true, Bundle.EMPTY, true,
+                    )
+                    PlatformLyricsSessionAccess.get(binder.service.onGetSession(caller))
+                }
+                platform.controller.transportControls.playFromSearch("$query 1", null)
+                await("legacy voice search to play the first fixture") {
+                    player.currentMediaItem?.mediaId == items.first().mediaId && player.isPlaying
+                }
+            } finally {
+                onMain { MediaBrowser.releaseFuture(connection) }
+                runBlocking { preferences.update { previous } }
+            }
+        }
+    }
+
     @Test
     fun widgetTransportStartsPreviousAndNextTracksFromPausedPlayback() {
         withServiceQueue { context, binder, items ->

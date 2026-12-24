@@ -12,7 +12,6 @@ import com.ljyh.mei.data.model.api.ArtistSong
 import com.ljyh.mei.data.model.melox.PodcastProgram
 import com.ljyh.mei.data.model.weapi.EveryDaySongs
 import androidx.core.net.toUri
-import com.ljyh.mei.utils.aaNowPlayingCoverUrl
 import com.ljyh.mei.utils.netease.NeteaseUtils.getResourceLink
 import com.ljyh.mei.source.api.AlbumRef
 import com.ljyh.mei.source.api.ArtistRef
@@ -239,15 +238,11 @@ fun MediaMetadata.toMediaItem() = MediaItem.Builder()
     .setMediaMetadata(
         androidx.media3.common.MediaMetadata.Builder()
             .setTitle(title)
-            .setSubtitle(artists.joinToString(" / ") { it.name })
-            .setArtist(artists.joinToString(" / ") { it.name })
+            .setSubtitle(artists.joinToString { it.name })
+            .setArtist(artists.joinToString { it.name })
             .setAlbumTitle(album.title)
             .setMediaType(MEDIA_TYPE_MUSIC)
-            .setArtworkUri(
-                coverUrl.takeIf { it.isNotBlank() }
-                    ?.aaNowPlayingCoverUrl()
-                    ?.toUri()
-            )
+            .setArtworkUri(coverUrl.toUri())
             .setExtras(Bundle().apply {
                 putLong("duration", duration)
                 putStringArrayList("artist_list", ArrayList(artists.map { it.name }))

@@ -29,6 +29,11 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
 
+    <queries>
+        <package android:name="com.google.android.gms" />
+    </queries>
+
+    <!-- Media3 forwards legacy onPlayFromSearch to onSetMediaItems via RequestMetadata. -->
     <application
         tools:ignore="MissingOnPlayFromSearch"
         android:allowBackup="true"
@@ -325,6 +330,7 @@
             android:foregroundServiceType="mediaPlayback"
             tools:ignore="ExportedService">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
