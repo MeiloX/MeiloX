@@ -64,6 +64,11 @@ class DevicePlaylistLinks @Inject constructor(db: AppDatabase, @ApplicationConte
             dao.addLocalLink(PlaylistSongCrossRef(key, song.id, sortOrder = count, beforeTrackId = beforeTrackId)) != -1L
         }
 
+    suspend fun unlink(ref: PlaylistRef, account: SourceAccount, song: Song) {
+        val key = devicePlaylistKey(ref, account.ref.instanceId, account.ref.accountId.value)
+        dao.delete(key, song.id)
+    }
+
     suspend fun observe(ref: PlaylistRef, instance: ProviderInstanceId, revision: String?,
         resolve: suspend () -> SourceAccount?): Flow<List<DeviceTrack>> {
         if (!owners.contains("account:${instance.value}")) return flowOf(emptyList())

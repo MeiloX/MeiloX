@@ -1096,7 +1096,9 @@
     <string name="local_library_permission">Allow audio access to scan local music</string>
     <string name="local_library_scan_progress">Scanning %1$d / %2$d</string>
     <string name="local_playlist_remove">Remove from this playlist</string>
-    <string name="local_playlist_hint">This song stays on this device. It won’t be uploaded or synced.</string>
+    <string name="local_playlist_hint">Matches sync to editable playlists. Other songs stay on this device.</string>
+    <string name="local_playlist_synced">Synced to playlist</string>
+    <string name="local_playlist_badge">Local</string>
     <string name="local_playlist_added">Added to this playlist on this device</string>
     <string name="local_playlist_duplicate">Already in this playlist on this device</string>
     <string name="local_library_match">Match song information</string>

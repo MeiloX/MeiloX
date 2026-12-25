@@ -14,6 +14,7 @@ import com.ljyh.mei.source.api.ContentType
 import com.ljyh.mei.source.api.LibraryCollection
 import com.ljyh.mei.source.api.PageRequest
 import com.ljyh.mei.source.api.PlaylistRef
+import com.ljyh.mei.source.api.ProviderIds
 import com.ljyh.mei.source.api.SourceAccount
 import com.ljyh.mei.source.api.SourceCapability
 import com.ljyh.mei.source.api.SourceErrorCode
@@ -61,6 +62,7 @@ class SourceContentQueue private constructor(
     private val recoveryContext: SourceContentQueueSnapshot? = null,
     private var pageLoader: (suspend (PageRequest) -> SourcePage<Track>)? = null,
     queueId: String? = null,
+    allowLocalPrefix: Boolean = false,
 ) : Queue {
     constructor(
         router: SourceRouter,
@@ -223,7 +225,8 @@ class SourceContentQueue private constructor(
         require(providerId.isNotBlank() && pageSize in 1..100 && nextOffset >= initialTracks.size)
         require(startIndex >= 0 && (initialTracks.isEmpty() || startIndex < initialTracks.size))
         require(knownTotalCount == null || knownTotalCount >= 0)
-        require(initialTracks.all { it.ref.providerId == providerId })
+        // Device links belong only to the visible prefix. Every fetched page must still match the source.
+        require(initialTracks.all { it.ref.providerId == providerId || allowLocalPrefix && it.ref.providerId == ProviderIds.LOCAL })
         require(account == null || account.ref.instanceId == boundProvider?.instanceId)
     }
 
@@ -679,12 +682,13 @@ class SourceContentQueue private constructor(
             knownTotalCount: Int? = null,
             accountRevision: String? = null,
             mediaItemFactory: (Track) -> MediaItem? = { it.toMediaMetadata().toMediaItem() },
+            devicePlaylist: PlaylistRef? = null,
             load: suspend (PageRequest) -> SourcePage<Track>,
         ): Queue {
             if (!hasMore) return ListQueue(id, title, tracks.map { TrackRefCodec.mediaId(it.ref) to mediaItemFactory(it) }, startIndex)
-            return SourceContentQueue(router, tracks.first().ref.providerId, null, null, title, tracks, startIndex,
+            return SourceContentQueue(router, devicePlaylist?.providerId ?: tracks.first().ref.providerId, null, null, title, tracks, startIndex,
                 true, nextCursor, tracks.size, 30, knownTotalCount, null, accountRevision, mediaItemFactory,
-                pageLoader = load, queueId = id)
+                pageLoader = load, queueId = id, allowLocalPrefix = devicePlaylist != null)
         }
 
         /** Attaches to existing media items; network validation is deferred until remote continuation. */

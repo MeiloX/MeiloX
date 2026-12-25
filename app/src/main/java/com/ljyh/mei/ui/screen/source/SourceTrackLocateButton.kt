@@ -10,9 +10,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.ljyh.mei.data.model.supportsNeteaseSongActions
-import com.ljyh.mei.source.api.ProviderIds
+import com.ljyh.mei.di.repository.DeviceTrack
+import com.ljyh.mei.di.repository.mergeDeviceTracks
+import com.ljyh.mei.source.api.SourceItem
 import com.ljyh.mei.source.api.TrackRef
-import com.ljyh.mei.source.api.Track
 import com.ljyh.mei.ui.local.LocalPlayerConnection
 import com.ljyh.mei.ui.screen.playlist.component.PlaylistLocateButton
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,12 +27,13 @@ internal fun SourceTrackLocateButton(
     listState: LazyListState,
     leadingItems: Int,
     modifier: Modifier = Modifier,
-    mixedTracks: List<Track>? = null,
+    localTracks: List<DeviceTrack> = emptyList(),
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val metadata = playerConnection.mediaMetadata.collectAsStateWithLifecycle()
-    val track by remember(metadata, mixedTracks != null) {
-        derivedStateOf { metadata.value?.takeIf { it.supportsNeteaseSongActions || mixedTracks != null && it.isLocal }?.trackRef }
+    val mixed = localTracks.isNotEmpty()
+    val track by remember(metadata, mixed) {
+        derivedStateOf { metadata.value?.takeIf { mixed || it.supportsNeteaseSongActions }?.trackRef }
     }
     val revision by viewModel.contentRevision.collectAsState()
     val loadedTrackIds = remember(state.items) {
@@ -55,7 +57,7 @@ internal fun SourceTrackLocateButton(
     }
     val currentTrack = track
     val available = currentTrack != null && !state.refreshing && when {
-        mixedTracks?.any { it.ref == currentTrack } == true -> true
+        localTracks.any { it.track.ref == currentTrack } -> true
         currentTrack in loadedTrackIds -> true
         !state.hasMore -> false
         else -> when (val index = indexState) {
@@ -74,8 +76,12 @@ internal fun SourceTrackLocateButton(
         available = available,
     ) {
         currentTrack?.let { ref ->
-            mixedTracks?.indexOfFirst { it.ref == ref }?.takeIf { it >= 0 }
-                ?: viewModel.locateTrack(request, ref)?.plus(mixedTracks?.count { it.ref.providerId == ProviderIds.LOCAL } ?: 0)
+            if (localTracks.isEmpty()) return@let viewModel.locateTrack(request, ref)
+            if (localTracks.none { it.track.ref == ref }) viewModel.locateTrack(request, ref) ?: return@let null
+            val latest = viewModel.state.value
+            val cloud = latest.items.filterIsInstance<SourceItem.TrackItem>().map { it.track }
+            val total = (latest.detail as? SourceItem.PlaylistItem)?.playlist?.trackCount ?: cloud.size
+            mergeDeviceTracks(cloud, localTracks, total).indexOfFirst { it.ref == ref }.takeIf { it >= 0 }
         }
     }
 }

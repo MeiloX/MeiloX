@@ -443,33 +443,20 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
         }
         val displayed = remember(matchingTracks, query) { sourceDetailMatches(matchingTracks, query) }
         val displayedMetadata = remember(displayed) { displayed.map { it.value.toMediaMetadata() } }
-        // Provider queues page and shuffle on the server. Only a device queue may contain local IDs.
-        var mixedJob by remember(ownerKey) { mutableStateOf<Job?>(null) }
-        DisposableEffect(ownerKey, local, query, contentRevision) {
-            onDispose { mixedJob?.cancel() }
+        var playlistJob by remember(ownerKey) { mutableStateOf<Job?>(null) }
+        DisposableEffect(ownerKey, query, contentRevision) {
+            onDispose { playlistJob?.cancel() }
         }
-        fun playMixed(selected: TrackRef? = null, shuffle: Boolean? = null) {
+        fun playPlaylist(selected: TrackRef? = null, shuffle: Boolean? = null) {
             val connection = player ?: return
-            mixedJob?.cancel()
-            mixedJob = scope.launch {
-                val cloud = if (state.hasMore && !state.cachedSnapshot) {
-                    try {
-                        val snapshot = viewModel.detailTracks(ref, pageSize = 100)
-                        viewModel.ensureDetailCurrent(snapshot)
-                        snapshot.tracks
-                    } catch (cancelled: CancellationException) { throw cancelled
-                    } catch (_: Exception) {
-                        Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show()
-                        cloudTracks
-                    }
-                } else cloudTracks
-                val mixed = mergeDeviceTracks(cloud, local, declaredCount)
-                val items = sourceDetailMatches(mixed, query).map { it.value }
-                val start = if (selected == null) 0 else items.indexOfFirst { it.ref == selected }
-                if (start !in items.indices) return@launch
-                val queue = ListQueue("mixed-${ref.providerId}-${ref.contentId}", title,
-                    items.map { it.toMediaMetadata().toMediaItem().let { item -> item.mediaId to item } },
-                    startIndex = start)
+            if (ref !is PlaylistRef) return
+            playlistJob?.cancel()
+            playlistJob = scope.launch {
+                val queue = viewModel.playlistPlaybackQueue(ref, local, selected, query, searchSnapshot)
+                if (queue == null) {
+                    Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
                 if (selected == null) connection.playQueue(queue, shuffle = shuffle, randomStart = true)
                 else connection.playQueue(queue, repeatMode = connection.player.repeatMode)
             }
@@ -483,7 +470,7 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
         }
         val favoriteIds = rememberFavoriteTrackIds(displayedMetadata)
         val listState = rememberLazyListState()
-        val canLocateTrack = ref is PlaylistRef && ref.providerId == ProviderIds.NETEASE &&
+        val canLocateTrack = ref is PlaylistRef && (ref.providerId == ProviderIds.NETEASE || local.isNotEmpty()) &&
             state.detail?.ref == ref && !searchActive && query.isBlank() && !selection.active
         val detailRequest = remember(ref) { SourceContentRequest.Detail(ref) }
         val bottomPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
@@ -582,10 +569,10 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
                 isLikedPlaylist = isLikedPlaylist),
             isLoading = state.loading && state.detail == null,
             onPlayAll = {
-                if (local.isNotEmpty()) playMixed() else if (query.isNotBlank()) playSearch() else if (tracks.isNotEmpty()) playAll(tracks, 0)
+                if (ref is PlaylistRef) playPlaylist() else if (query.isNotBlank()) playSearch() else if (tracks.isNotEmpty()) playAll(tracks, 0)
             },
             onShufflePlay = {
-                if (local.isNotEmpty()) playMixed(shuffle = true) else if (query.isNotBlank()) playSearch(shuffle = true) else if (tracks.isNotEmpty()) shuffle(tracks, 0)
+                if (ref is PlaylistRef) playPlaylist(shuffle = true) else if (query.isNotBlank()) playSearch(shuffle = true) else if (tracks.isNotEmpty()) shuffle(tracks, 0)
             },
             onHeaderAction = toggleCollection,
             headerActionIcon = if (saved == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -596,7 +583,7 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
             onTrackClick = { metadata, index ->
                 if (selection.active) {
                     if (!metadata.isLocal) selection.toggle(metadata.mediaId)
-                } else if (local.isNotEmpty()) playMixed(metadata.trackRef)
+                } else if (ref is PlaylistRef) playPlaylist(metadata.trackRef)
                 else displayed.getOrNull(index)?.let { selected ->
                     if (query.isBlank()) play(tracks, selected.index) else playSearch(index)
                 }
@@ -636,7 +623,7 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
                 if (canLocateTrack) {
                     SourceTrackLocateButton(
                         viewModel, detailRequest, state, listState,
-                        mixedTracks = matchingTracks.takeIf { local.isNotEmpty() },
+                        localTracks = local,
                         leadingItems = 1, // Both layouts reserve a slot for the playlist hero.
                         modifier = Modifier.align(Alignment.BottomEnd),
                     )

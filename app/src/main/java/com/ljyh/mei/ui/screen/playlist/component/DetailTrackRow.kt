@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.height
 import com.ljyh.mei.ui.component.copyNameActions
+import com.ljyh.mei.ui.component.OutlinedTextBadge
 import com.ljyh.mei.ui.component.item.AlternateVersionBadge
 import com.ljyh.mei.ui.component.item.MediaRowName
 import com.ljyh.mei.ui.component.item.PortraitMediaRow
@@ -103,6 +104,7 @@ internal fun DetailTrackRow(
             trackRef = track.trackRef,
             copyNamesOnLongPress = true,
             hasAlternateVersion = track.hasAlternateVersion,
+            showLocalBadge = track.isLocal,
         )
         return
     }
@@ -209,11 +211,14 @@ internal fun DetailTrackRow(
                     copyAction = R.string.track_action_copy_name.takeIf { copyNamesOnLongPress },
                     maxLines = if (showArtwork) 1 else 2,
                 )
-                if (showArtwork || alternateVersionAction != null) {
+                if (showArtwork || track.isLocal || alternateVersionAction != null) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (track.isLocal) {
+                            OutlinedTextBadge(stringResource(R.string.local_playlist_badge))
+                        }
                         if (alternateVersionAction != null) {
                             AlternateVersionBadge(onClick = alternateVersionAction.onBadgeClick)
                         }

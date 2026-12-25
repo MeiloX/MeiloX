@@ -584,8 +584,15 @@ class HomeRepositoryTest {
         val preview = model.state.first { it.cachedSnapshot }
         assertTrue(preview.loading)
         assertEquals(listOf(old), preview.items)
+        val queue = async(start = CoroutineStart.UNDISPATCHED) {
+            model.playlistPlaybackQueue(ref, emptyList(), null, "", null)
+        }
+        assertFalse(queue.isCompleted)
         gate.complete(Unit)
         val updated = model.state.first { !it.loading }
+        val playback = queue.await() as com.ljyh.mei.playback.queue.SourceContentQueue
+        assertEquals(listOf("track-1"), playback.loadedTracks().map { it.ref.trackId })
+        playback.release()
         assertFalse(updated.cachedSnapshot)
         assertEquals("track-1", updated.items.single().ref.contentId)
     }

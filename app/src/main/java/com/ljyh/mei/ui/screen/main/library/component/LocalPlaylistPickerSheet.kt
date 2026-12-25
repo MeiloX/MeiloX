@@ -29,7 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
-/** The source supplies only the destination list. Never submit the file as a source edit. */
+/** Only matched catalog IDs can be submitted to a writable playlist. */
 @Composable
 internal fun LocalPlaylistPickerSheet(
     song: Song,
@@ -75,7 +75,11 @@ internal fun LocalPlaylistPickerSheet(
         scope.launch {
             try {
                 val added = model.addLocalSong(ref, song)
-                val message = if (added) R.string.local_playlist_added else R.string.local_playlist_duplicate
+                val message = when (added) {
+                    SourceContentViewModel.PlaylistAddition.Synced -> R.string.local_playlist_synced
+                    SourceContentViewModel.PlaylistAddition.Local -> R.string.local_playlist_added
+                    SourceContentViewModel.PlaylistAddition.Duplicate -> R.string.local_playlist_duplicate
+                }
                 Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 dismissal.requestDismiss()
             } catch (cancelled: CancellationException) {
