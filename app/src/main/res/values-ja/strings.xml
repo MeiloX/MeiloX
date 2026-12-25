@@ -1090,6 +1090,10 @@
   <string name="local_library_scan_hint">このデバイスに保存された音声を探す</string>
   <string name="local_library_permission">ローカルの音楽をスキャンするには音声へのアクセスを許可</string>
   <string name="local_library_scan_progress">スキャン中 %1$d / %2$d</string>
+  <string name="local_playlist_remove">このプレイリストから削除</string>
+  <string name="local_playlist_hint">この端末でのみプレイリストに追加します。曲のアップロードや同期は行いません。</string>
+  <string name="local_playlist_added">この端末のプレイリストに追加しました</string>
+  <string name="local_playlist_duplicate">この端末のプレイリストに追加済みです</string>
   <string name="local_library_match">曲情報を照合</string>
   <string name="local_library_match_hint">ライブラリ情報を更新する結果を選択します。音声ファイルは変更されません。</string>
   <string name="local_library_match_confirm">この情報を使用しますか？</string>

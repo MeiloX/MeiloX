@@ -832,7 +832,7 @@ fun SourceLibraryScreen(
         return
     }
     if (page == LibraryPage.Downloads) {
-        LibraryDownloadsPage(isNavigationTab, category != null, pages, openPage, listState, tabPosition)
+        LibraryDownloadsPage(isNavigationTab, category != null, pages, openPage, listState, tabPosition, providerId = selectedId)
         return
     }
     val revisionFlow = (provider as? AccountRevisionCapability)?.accountRevision

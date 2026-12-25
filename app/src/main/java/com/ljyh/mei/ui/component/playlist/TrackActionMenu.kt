@@ -130,7 +130,7 @@ fun TrackActionMenu(
     }
     if (isCreator) {
         items += GlasmioCascadingMenuItem(
-            title = stringResource(R.string.track_action_delete),
+            title = stringResource(if (targetTrack.isLocal) R.string.local_playlist_remove else R.string.track_action_delete),
             systemName = "trash",
             destructive = true,
             enabled = deleteEnabled,

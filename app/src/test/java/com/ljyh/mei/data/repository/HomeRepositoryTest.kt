@@ -564,6 +564,32 @@ class HomeRepositoryTest {
         assertNull(fixture.cache.read(fixture.owner, fixture.provider))
     }
 
+    @Test fun playlistPreviewIsVisibleBeforeOnlineRevalidationFinishes() = runTest(dispatcher) {
+        val provider = ProfileProvider()
+        val cache = SourceHomeFeedCache(temporary.newFolder(), listOf(temporary.root)) { now }
+        val registry = ProviderRegistry(listOf(provider))
+        val owner = SourceHomeCacheOwner(provider.id, provider.instanceId, provider.version, provider.accountRevision.value)
+        val ref = PlaylistRef(provider.id, "recent")
+        val old = SourceItem.TrackItem(Track(TrackRef(provider.id, "old"), "Old", emptyList()))
+        cache.writeSnapshot(owner, SourceFeedPage(listOf(
+            SourceFeedSection("playlist", "Preview", SourceFeedLayout.PLAYLISTS,
+                listOf(SourceItem.PlaylistItem(SourcePlaylist(ref, "Preview")))),
+            SourceFeedSection("items", "Library", SourceFeedLayout.GRID, listOf(old)),
+        )), snapshot = "playlist:recent") {}
+        val gate = CompletableDeferred<Unit>()
+        provider.playlistPending = gate
+        val model = SourceContentViewModel(SourceRouter(registry), SourcePreferences(MemoryPreferences()), registry,
+            homeCache = cache).also(models::add)
+        model.open(SourceContentRequest.Detail(ref))
+        val preview = model.state.first { it.cachedSnapshot }
+        assertTrue(preview.loading)
+        assertEquals(listOf(old), preview.items)
+        gate.complete(Unit)
+        val updated = model.state.first { !it.loading }
+        assertFalse(updated.cachedSnapshot)
+        assertEquals("track-1", updated.items.single().ref.contentId)
+    }
+
     @Test fun librarySnapshotSurvivesTransportFailureAndDisappearsOnAccountSwitch() = runTest(dispatcher) {
         val provider = ProfileProvider()
         val cache = SourceHomeFeedCache(temporary.newFolder(), listOf(temporary.root)) { now }
@@ -745,6 +771,7 @@ class HomeRepositoryTest {
         var libraryHasMore = false
         val libraryRequests = mutableListOf<PageRequest>()
         val playlistRequests = mutableListOf<PageRequest>()
+        var playlistPending: CompletableDeferred<Unit>? = null
         var remotePlaylistVersion = 1
         private var displayedPlaylistVersion = 1
         var reads = 0
@@ -765,6 +792,7 @@ class HomeRepositoryTest {
         }
         override suspend fun playlist(ref: PlaylistRef) = SourcePlaylist(ref, "Playlist $displayedPlaylistVersion")
         override suspend fun playlistTracks(ref: PlaylistRef, page: PageRequest): SourcePage<Track> {
+            playlistPending?.await()
             playlistRequests += page
             if (page.refresh) displayedPlaylistVersion = remotePlaylistVersion
             return SourcePage(listOf(Track(TrackRef(id, "track-$displayedPlaylistVersion"), "Track", emptyList())))

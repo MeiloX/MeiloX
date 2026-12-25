@@ -1,5 +1,8 @@
 package com.ljyh.mei.ui.screen.source
 
+import com.ljyh.mei.data.model.room.Song
+import com.ljyh.mei.di.repository.DevicePlaylistLinks
+import com.ljyh.mei.di.repository.DeviceTrack
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
@@ -121,12 +124,13 @@ class SourceContentViewModel internal constructor(
     private val homeCache: SourceHomeFeedCache? = null,
     private val searchIndexDao: SourceTrackSearchIndexDao? = null,
     private val artistLogos: AppleArtistLogoResolver? = null,
+    private val deviceLinks: DevicePlaylistLinks? = null,
 ) : ViewModel() {
     @Inject constructor(router: SourceRouter, preferences: SourcePreferences, registry: ProviderRegistry,
         plugins: ScriptPluginManager, features: SourceFeatureClient, homeCache: SourceHomeFeedCache,
-        searchIndexDao: SourceTrackSearchIndexDao, artistLogos: AppleArtistLogoResolver) :
+        searchIndexDao: SourceTrackSearchIndexDao, artistLogos: AppleArtistLogoResolver, deviceLinks: DevicePlaylistLinks) :
         this(router, preferences, registry, plugins.installed, plugins::clearSession,
-            features, homeCache, searchIndexDao, artistLogos)
+            features, homeCache, searchIndexDao, artistLogos, deviceLinks)
     val providers = registry.providers
     val contentRevision = router.contentRevision
     val selectedProviderId = preferences.settings.map { it.preferredBrowseProvider }
@@ -219,6 +223,11 @@ class SourceContentViewModel internal constructor(
                                     error = SourceErrorCode.NETWORK)
                             }
                             return@account
+                        }
+                        // Online visits can paint the last playlist while the source revalidates its order.
+                        if (!sameOwner && !refreshing && provider?.status == SourceStatus.READY &&
+                            requested is SourceContentRequest.Detail && requested.ref is PlaylistRef) {
+                            restoreCachedPage(requested, provider, token, preview = true)
                         }
                         load(requested, id, token, append = false, refresh = refreshing, forceAccountRefresh = refreshing)
                         // Home originally publishes the complete recommendation feed, including later modules.
@@ -453,7 +462,7 @@ class SourceContentViewModel internal constructor(
                         } else previous.likedPlaylist
                         currentCoroutineContext().ensureActive()
                         if (token != generation || !sameOwner(boundProvider, previous)) return
-                        if (!append) mutableState.value = state.value.copy(title = info.title, artworkUrl = info.artworkUrl,
+                        if (!append && !previous.cachedSnapshot) mutableState.value = state.value.copy(title = info.title, artworkUrl = info.artworkUrl,
                             description = info.description, detail = SourceItem.PlaylistItem(info), likedPlaylist = likedPlaylist)
                         val cachedTracks = if (!append && !page.refresh && searchIndexDao != null &&
                             boundProvider is CatalogIndexCapability) {
@@ -647,7 +656,8 @@ class SourceContentViewModel internal constructor(
         return true
     }
 
-    private suspend fun restoreCachedPage(requested: SourceContentRequest, provider: MusicProvider, token: Long): Boolean {
+    private suspend fun restoreCachedPage(requested: SourceContentRequest, provider: MusicProvider, token: Long,
+        preview: Boolean = false): Boolean {
         val before = state.value
         val snapshotKey = requested.librarySnapshotKey()
         val home = requested is SourceContentRequest.Feed && requested.kind == FeedKind.HOME && requested.categoryId == null
@@ -675,7 +685,7 @@ class SourceContentViewModel internal constructor(
             }
             else -> return false
         }
-        mutableState.value = restored.copy(loading = false, refreshing = false, cachedSnapshot = true, hasMore = false,
+        mutableState.value = restored.copy(loading = preview, refreshing = false, cachedSnapshot = true, hasMore = false,
             hasSnapshotContent = true, error = null, nextCursor = null, nextOffset = restored.items.size)
         return true
     }
@@ -1326,7 +1336,52 @@ class SourceContentViewModel internal constructor(
             else router.addTracks(ref, listOf(track), revision, owner)
         }
     }
+    internal suspend fun addLocalSong(ref: PlaylistRef, song: Song): Boolean {
+        val current = state.value
+        val owner = checkNotNull(displayedProvider)
+        check(current.providerId == ref.providerId && sameOwner(owner, current))
+        val playlist = current.likedPlaylist?.takeIf { it.ref == ref }
+            ?: current.items.filterIsInstance<SourceItem.PlaylistItem>().first { it.ref == ref }.playlist
+        // Only read the cloud order. No local track identifiers are passed to the provider.
+        val ids = try {
+            playlistTrackIds(ref, owner, null)
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (error: SourceException) {
+            if (!error.code.isSnapshotTransportFailure()) throw error
+            null
+        }
+        check(sameOwner(owner, current))
+        return checkNotNull(deviceLinks).add(ref, checkNotNull(current.account), current.accountRevision, song,
+            ids?.firstOrNull()?.trackId, ids?.size ?: playlist.trackCount)
+    }
+
+    internal fun localTracks(ref: PlaylistRef, revision: String?): Flow<List<DeviceTrack>> = flow {
+        val links = deviceLinks ?: return@flow
+        val owner = displayedProvider ?: return@flow
+        if (owner.id != ref.providerId || state.value.accountRevision != revision) return@flow
+        emitAll(links.observe(ref, owner.instanceId, revision) {
+            router.account(ref.providerId)?.takeIf { sameOwner(owner, state.value) && state.value.accountRevision == revision }
+        })
+    }.catch {
+        timber.log.Timber.w(it, "Unable to read local playlist links")
+        emit(emptyList())
+    }
+
     fun removeTrack(ref: PlaylistRef, track: TrackRef) {
+        if (track.providerId == ProviderIds.LOCAL) {
+            val owner = displayedProvider ?: return
+            val current = state.value
+            if (current.detail?.ref != ref || owner.id != ref.providerId) return
+            viewModelScope.launch {
+                try {
+                    checkNotNull(deviceLinks).remove(ref, owner.instanceId, current.accountRevision, track) {
+                        router.account(ref.providerId)?.takeIf { sameOwner(owner, current) }
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled
+                } catch (error: Exception) { mutableMessage.value = error.sourceCode() }
+            }
+            return
+        }
         val playlist = (state.value.detail as? SourceItem.PlaylistItem)?.playlist
         if (playlist == null || playlist.ref != ref || PlaylistEditAction.REMOVE_TRACKS !in playlist.editableActions) {
             mutableMessage.value = SourceErrorCode.UNSUPPORTED

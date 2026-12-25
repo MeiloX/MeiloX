@@ -10,7 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.ljyh.mei.data.model.supportsNeteaseSongActions
+import com.ljyh.mei.source.api.ProviderIds
 import com.ljyh.mei.source.api.TrackRef
+import com.ljyh.mei.source.api.Track
 import com.ljyh.mei.ui.local.LocalPlayerConnection
 import com.ljyh.mei.ui.screen.playlist.component.PlaylistLocateButton
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,11 +26,12 @@ internal fun SourceTrackLocateButton(
     listState: LazyListState,
     leadingItems: Int,
     modifier: Modifier = Modifier,
+    mixedTracks: List<Track>? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current ?: return
     val metadata = playerConnection.mediaMetadata.collectAsStateWithLifecycle()
-    val track by remember(metadata) {
-        derivedStateOf { metadata.value?.takeIf { it.supportsNeteaseSongActions }?.trackRef }
+    val track by remember(metadata, mixedTracks != null) {
+        derivedStateOf { metadata.value?.takeIf { it.supportsNeteaseSongActions || mixedTracks != null && it.isLocal }?.trackRef }
     }
     val revision by viewModel.contentRevision.collectAsState()
     val loadedTrackIds = remember(state.items) {
@@ -52,6 +55,7 @@ internal fun SourceTrackLocateButton(
     }
     val currentTrack = track
     val available = currentTrack != null && !state.refreshing && when {
+        mixedTracks?.any { it.ref == currentTrack } == true -> true
         currentTrack in loadedTrackIds -> true
         !state.hasMore -> false
         else -> when (val index = indexState) {
@@ -69,6 +73,9 @@ internal fun SourceTrackLocateButton(
         modifier = modifier,
         available = available,
     ) {
-        currentTrack?.let { viewModel.locateTrack(request, it) }
+        currentTrack?.let { ref ->
+            mixedTracks?.indexOfFirst { it.ref == ref }?.takeIf { it >= 0 }
+                ?: viewModel.locateTrack(request, ref)?.plus(mixedTracks?.count { it.ref.providerId == ProviderIds.LOCAL } ?: 0)
+        }
     }
 }

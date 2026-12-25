@@ -1095,6 +1095,10 @@
     <string name="local_library_scan_hint">尋找裝置中的音訊檔案</string>
     <string name="local_library_permission">允許存取音訊後即可掃描本機歌曲</string>
     <string name="local_library_scan_progress">正在掃描 %1$d / %2$d</string>
+    <string name="local_playlist_remove">從此歌單移除</string>
+    <string name="local_playlist_hint">歌曲只會在本機加入歌單，不會上傳或同步。</string>
+    <string name="local_playlist_added">已加入歌單，僅本機可見</string>
+    <string name="local_playlist_duplicate">這首歌已在本機歌單中</string>
     <string name="local_library_match">比對歌曲資訊</string>
     <string name="local_library_match_hint">選擇比對結果更新曲庫資訊，音訊檔案保持原樣。</string>
     <string name="local_library_match_confirm">使用這份歌曲資訊？</string>
