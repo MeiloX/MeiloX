@@ -153,7 +153,7 @@ class MainNavigationInstrumentedTest {
             override val id = "test-library-tabs"
             override val displayName = "Test library"
             override val capabilities = setOf(SourceCapability.LIBRARY)
-            override val collections = setOf(LibraryCollection.SAVED_PLAYLISTS)
+            override val collections = setOf(LibraryCollection.LIKED_TRACKS, LibraryCollection.SAVED_PLAYLISTS)
             override suspend fun library(collection: LibraryCollection, page: PageRequest) =
                 SourcePage<SourceItem>(emptyList())
         }
@@ -169,7 +169,11 @@ class MainNavigationInstrumentedTest {
             compose.waitUntil(10_000) { exists(hasText(text(R.string.library_filter_subscribed))) }
             compose.onNodeWithText(downloads).performClick()
             compose.waitForIdle()
-            compose.onNodeWithText(text(R.string.local_library_scan)).assertIsDisplayed()
+            val scan = text(R.string.local_library_scan)
+            compose.onNodeWithText(scan).assertIsDisplayed()
+            compose.activityRule.scenario.recreate()
+            compose.waitUntil(10_000) { exists(hasText(scan)) }
+            compose.onNodeWithText(scan).assertIsDisplayed()
         } finally {
             runBlocking(Dispatchers.IO) { preferences.update { it.copy(preferredBrowseProvider = previous) } }
             registry.unregister(fixture.instanceId)
