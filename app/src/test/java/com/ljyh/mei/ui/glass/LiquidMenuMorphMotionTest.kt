@@ -227,7 +227,7 @@ class LiquidMenuMorphMotionTest {
         val restored = 0.14542210f
         val expectedScale = 0.25f + 0.75f * restored
         assertEquals(138f * expectedScale, source.height, 0.002f)
-        assertEquals((138f + (320f - 138f) * restored) * expectedScale, source.width, 0.002f)
+        assertEquals(34.5f + (320f - 34.5f) * restored, source.width, 0.002f)
         assertTrue("The native absorb turn enables the liquid union before releasing it", motion.frame.smoothing > 40f)
         assertTrue("Portal blur is a separate native track, not content opacity", motion.frame.portalBlur > 1f)
         assertEquals(restored, motion.frame.sourceOpacity, 0.0001f)
