@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.ljyh.mei.R
+import com.ljyh.mei.ui.component.OutlinedTextBadge
 import com.ljyh.mei.source.api.TrackRef
 import com.ljyh.mei.ui.component.CopyNamePopover
 import com.ljyh.mei.ui.component.LocalCopyNamePopoverHost
@@ -223,6 +224,7 @@ internal fun PortraitMediaRow(
     trackRef: TrackRef? = null,
     copyNamesOnLongPress: Boolean = false,
     hasAlternateVersion: Boolean = false,
+    showLocalBadge: Boolean = false,
     prioritizeDetail: Boolean = false,
     artworkShape: Shape = PortraitSongCoverShape,
     artworkSize: Dp = songListCoverSize(false),
@@ -264,36 +266,10 @@ internal fun PortraitMediaRow(
                             color = if (isCurrentTrack) colors.accent else colors.content,
                             copyAction = R.string.track_action_copy_name.takeIf { copyNamesOnLongPress },
                         )
-                        val subtitle = if (detail.isBlank() && suffix.isNullOrBlank()) {
-                            artist
-                        } else {
-                            listOf(artist, detail, suffix.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
-                        }
-                        if (subtitle.isNotBlank() || alternateVersionAction != null) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (alternateVersionAction != null) {
-                                    AlternateVersionBadge(onClick = alternateVersionAction.onBadgeClick)
-                                }
-                                if (prioritizeDetail && artist.isNotBlank() && detail.isNotBlank() && suffix.isNullOrBlank()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(artist, Modifier.weight(1f, fill = false),
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                                            color = colors.secondaryContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(" · $detail", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                                            color = colors.secondaryContent, maxLines = 1, softWrap = false)
-                                    }
-                                } else if (subtitle.isNotBlank()) MediaRowName(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                                    color = colors.secondaryContent,
-                                    copyAction = R.string.artist_action_copy_name.takeIf { copyNamesOnLongPress },
-                                    copyName = artist,
-                                )
-                            }
-                        }
+                        PortraitMediaSubtitle(
+                            artist, detail, suffix, alternateVersionAction, showLocalBadge,
+                            prioritizeDetail, copyNamesOnLongPress,
+                        )
                     }
                     if (onMore != null) {
                         MediaRowMenuButton(Modifier.offset(x = PortraitMenuOffset), PortraitMenuIconSize, menuAnchorState, onMore)
@@ -306,6 +282,50 @@ internal fun PortraitMediaRow(
         }
         footer?.let { progress ->
             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()) { progress() }
+        }
+    }
+}
+
+@Composable
+private fun PortraitMediaSubtitle(
+    artist: String,
+    detail: String,
+    suffix: String?,
+    alternateVersionAction: TrackAlternateVersionAction?,
+    showLocalBadge: Boolean,
+    prioritizeDetail: Boolean,
+    copyNamesOnLongPress: Boolean,
+) {
+    val colors = LocalGlassColors.current
+    val subtitle = if (detail.isBlank() && suffix.isNullOrBlank()) {
+        artist
+    } else {
+        listOf(artist, detail, suffix.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")
+    }
+    if (subtitle.isNotBlank() || alternateVersionAction != null || showLocalBadge) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showLocalBadge) OutlinedTextBadge(stringResource(R.string.local_playlist_badge))
+            if (alternateVersionAction != null) {
+                AlternateVersionBadge(onClick = alternateVersionAction.onBadgeClick)
+            }
+            if (prioritizeDetail && artist.isNotBlank() && detail.isNotBlank() && suffix.isNullOrBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(artist, Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                        color = colors.secondaryContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(" · $detail", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                        color = colors.secondaryContent, maxLines = 1, softWrap = false)
+                }
+            } else if (subtitle.isNotBlank()) MediaRowName(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                color = colors.secondaryContent,
+                copyAction = R.string.artist_action_copy_name.takeIf { copyNamesOnLongPress },
+                copyName = artist,
+            )
         }
     }
 }

@@ -114,6 +114,7 @@ internal fun LibraryDownloadsPage(
     listState: LazyListState,
     tabPosition: Animatable<Float, AnimationVector1D>,
     viewModel: LocalLibraryViewModel = hiltViewModel(),
+    providerId: String? = null,
 ) {
     val context = LocalContext.current
     val landscape = rememberDeviceInfo().usesWideLayout
@@ -140,6 +141,7 @@ internal fun LibraryDownloadsPage(
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
     var share by remember { mutableStateOf<MediaMetadata?>(null) }
     var playlistTrack by remember { mutableStateOf<TrackRef?>(null) }
+    var localPlaylistSong by remember(providerId) { mutableStateOf<Song?>(null) }
     var pendingSystemDelete by remember { mutableStateOf<Song?>(null) }
     val playerViewModel: PlayerViewModel = hiltViewModel()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -337,9 +339,12 @@ internal fun LibraryDownloadsPage(
             onMatch = song?.let { { viewModel.openMatch(it) } },
             onInfo = song?.let { { info = it } },
             onShare = metadata?.let { { share = it } },
-            onAddToPlaylist = metadata?.takeIf { playerViewModel.isActionAvailable(MoreAction.ADD_TO_PLAYLIST, it) }?.let { track -> {
-                playlistTrack = track.trackRef
-            } },
+            onAddToPlaylist = when {
+                entry.isLocal -> { { localPlaylistSong = song } }
+                metadata != null && playerViewModel.isActionAvailable(MoreAction.ADD_TO_PLAYLIST, metadata) ->
+                    { { playlistTrack = metadata.trackRef } }
+                else -> null
+            },
             onPause = task?.let { { DownloadManager.pauseSong(context, it.songId) } },
             onResume = task?.let { { scope.launch { DownloadManager.resumeSong(context, it.songId, queueTitle) }; Unit } },
             onRetry = retryMetadata?.let { { playerViewModel.downloadSong(it, context, retryQuality) } },
@@ -347,6 +352,7 @@ internal fun LibraryDownloadsPage(
     }
     share?.let { NeteaseShareSheet(it, onDismiss = { share = null }) }
     playlistTrack?.let { SourcePlaylistPickerSheet(it, onDismiss = { playlistTrack = null }) }
+    localPlaylistSong?.let { LocalPlaylistPickerSheet(it, providerId, onDismiss = { localPlaylistSong = null }) }
     info?.let { song -> LocalFileInfo(song) { info = null } }
     LocalMatchSheet(viewModel)
     rememberAlertContent(deleteEntry)?.let { entry ->

@@ -23,6 +23,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import com.ljyh.mei.data.model.mediaId
+import com.ljyh.mei.di.repository.DeviceTrack
+import com.ljyh.mei.di.repository.mergeDeviceTracks
 import com.ljyh.mei.ui.screen.playlist.SongListDetailData
 import com.ljyh.mei.ui.component.home.PlaylistArtwork
 import com.ljyh.mei.ui.screen.playlist.SongListDetailScreen
@@ -319,6 +321,12 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
         val resources = LocalResources.current
         val scope = rememberCoroutineScope()
         val ownerKey = Triple(ref, provider, state.accountRevision)
+        val local = key(ownerKey, state.detail?.ref) {
+            if (ref is PlaylistRef && state.detail?.ref == ref) {
+                remember(viewModel) { viewModel.localTracks(ref, state.accountRevision) }
+                    .collectAsState(initial = emptyList<DeviceTrack>()).value
+            } else emptyList()
+        }
         var confirmDelete by remember(ownerKey) { mutableStateOf(false) }
         val selection = rememberDetailSelection(ownerKey)
         var pendingDownload by remember(ownerKey) { mutableStateOf<SourceDetailTracks?>(null) }
@@ -426,11 +434,33 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
             },
             onDownload = { prepareDownload(ids = selection.ids) })
         val searchSnapshot = searchTracks?.takeIf { it.contentRevision == contentRevision }
-        val matchingTracks = if (query.isBlank()) tracks else {
+        val cloudTracks = if (query.isBlank()) tracks else {
             searchSnapshot?.tracks?.takeIf { it.size > tracks.size } ?: tracks
+        }
+        val declaredCount = playlist?.trackCount ?: album?.trackCount ?: 0
+        val matchingTracks = remember(cloudTracks, local, declaredCount) {
+            mergeDeviceTracks(cloudTracks, local, declaredCount)
         }
         val displayed = remember(matchingTracks, query) { sourceDetailMatches(matchingTracks, query) }
         val displayedMetadata = remember(displayed) { displayed.map { it.value.toMediaMetadata() } }
+        var playlistJob by remember(ownerKey) { mutableStateOf<Job?>(null) }
+        DisposableEffect(ownerKey, query, contentRevision) {
+            onDispose { playlistJob?.cancel() }
+        }
+        fun playPlaylist(selected: TrackRef? = null, shuffle: Boolean? = null) {
+            val connection = player ?: return
+            if (ref !is PlaylistRef) return
+            playlistJob?.cancel()
+            playlistJob = scope.launch {
+                val queue = viewModel.playlistPlaybackQueue(ref, local, selected, query, searchSnapshot)
+                if (queue == null) {
+                    Toast.makeText(context, R.string.load_failed, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                if (selected == null) connection.playQueue(queue, shuffle = shuffle, randomStart = true)
+                else connection.playQueue(queue, repeatMode = connection.player.repeatMode)
+            }
+        }
         fun playSearch(index: Int? = null, shuffle: Boolean? = null) {
             val connection = player ?: return
             val queue = viewModel.filteredDetailQueue(ref, query, displayed.map { it.value }, index ?: 0,
@@ -440,11 +470,10 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
         }
         val favoriteIds = rememberFavoriteTrackIds(displayedMetadata)
         val listState = rememberLazyListState()
-        val canLocateTrack = ref is PlaylistRef && ref.providerId == ProviderIds.NETEASE &&
+        val canLocateTrack = ref is PlaylistRef && (ref.providerId == ProviderIds.NETEASE || local.isNotEmpty()) &&
             state.detail?.ref == ref && !searchActive && query.isBlank() && !selection.active
         val detailRequest = remember(ref) { SourceContentRequest.Detail(ref) }
         val bottomPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues().calculateBottomPadding()
-        val declaredCount = playlist?.trackCount ?: album?.trackCount ?: 0
         val count = maxOf(declaredCount, tracks.size)
         val searchResultsLoading = query.isNotBlank() && (state.error != null || searchError != null ||
             searchSnapshot?.isComplete != true && (state.loading || state.hasMore || searching))
@@ -457,7 +486,7 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
                 (count - tracks.size).coerceIn(0, 30)
             query.isNotBlank() && (state.loading || state.hasMore) &&
                 searchSnapshot?.isComplete != true && searchError == null ->
-                if (declaredCount > 0) (declaredCount - matchingTracks.size).coerceAtLeast(0) else 4
+                if (declaredCount > 0) (declaredCount - cloudTracks.size).coerceAtLeast(0) else 4
             else -> 0
         }
         val showCollectionAction = collections?.canWriteCollections == true && collections.canReadCollections &&
@@ -532,7 +561,7 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
         }
         val trackCover = if (ref is PlaylistRef) tracks.firstOrNull { it.artworkUrl.isNotBlank() }?.artworkUrl else null
         SongListDetailScreen(
-            uiData = SongListDetailData(title = title, count = count,
+            uiData = SongListDetailData(title = title, count = count + local.size,
                 cover = likedPlaylist?.artworkUrl?.takeIf(String::isNotBlank) ?: state.artworkUrl.ifBlank { trackCover.orEmpty() },
                 coverList = listOfNotNull(trackCover),
                 creatorName = state.detail?.let(::sourceItemSubtitle).orEmpty(),
@@ -540,10 +569,10 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
                 isLikedPlaylist = isLikedPlaylist),
             isLoading = state.loading && state.detail == null,
             onPlayAll = {
-                if (query.isNotBlank()) playSearch() else if (tracks.isNotEmpty()) playAll(tracks, 0)
+                if (ref is PlaylistRef) playPlaylist() else if (query.isNotBlank()) playSearch() else if (tracks.isNotEmpty()) playAll(tracks, 0)
             },
             onShufflePlay = {
-                if (query.isNotBlank()) playSearch(shuffle = true) else if (tracks.isNotEmpty()) shuffle(tracks, 0)
+                if (ref is PlaylistRef) playPlaylist(shuffle = true) else if (query.isNotBlank()) playSearch(shuffle = true) else if (tracks.isNotEmpty()) shuffle(tracks, 0)
             },
             onHeaderAction = toggleCollection,
             headerActionIcon = if (saved == true) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -552,7 +581,9 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
             showHeaderAction = showCollectionAction,
             headerActionPending = busy || savedLoading, isSubscribed = saved == true,
             onTrackClick = { metadata, index ->
-                if (selection.active) selection.toggle(metadata.mediaId)
+                if (selection.active) {
+                    if (!metadata.isLocal) selection.toggle(metadata.mediaId)
+                } else if (ref is PlaylistRef) playPlaylist(metadata.trackRef)
                 else displayed.getOrNull(index)?.let { selected ->
                     if (query.isBlank()) play(tracks, selected.index) else playSearch(index)
                 }
@@ -592,6 +623,7 @@ fun SourceContentScreen(ref: ContentRef, viewModel: SourceContentViewModel = hil
                 if (canLocateTrack) {
                     SourceTrackLocateButton(
                         viewModel, detailRequest, state, listState,
+                        localTracks = local,
                         leadingItems = 1, // Both layouts reserve a slot for the playlist hero.
                         modifier = Modifier.align(Alignment.BottomEnd),
                     )

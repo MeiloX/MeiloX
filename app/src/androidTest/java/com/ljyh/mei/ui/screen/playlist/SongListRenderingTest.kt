@@ -230,6 +230,26 @@ class SongListRenderingTest {
     }
 
     @Test
+    fun playlistLocalBadgeAppearsOnlyOnDeviceTracksIncludingSelectionMode() {
+        val label = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.local_playlist_badge)
+        val selected = mutableStateOf<Boolean?>(null)
+        val song = MediaMetadata(-22L, "Device track", "", emptyList(), 180000L,
+            MediaMetadata.Album(0L, ""), isLocal = true)
+        compose.setContent {
+            GlasmioTheme {
+                Column {
+                    DetailTrackRow(song, 1, true, false, false, false, {}, selected.value, null)
+                    DetailTrackRow(MediaMetadata(22L, "Cloud track", "", emptyList(), 180000L,
+                        MediaMetadata.Album(0L, "")), 2, true, false, false, false, {}, selected.value, null)
+                }
+            }
+        }
+        compose.onAllNodesWithText(label, useUnmergedTree = true).assertCountEquals(1)
+        compose.runOnIdle { selected.value = false }
+        compose.onAllNodesWithText(label, useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
     fun homeAndCatalogArtworkShareDimensionsAcrossRotation() {
         val landscape = mutableStateOf(false)
         var played = 0

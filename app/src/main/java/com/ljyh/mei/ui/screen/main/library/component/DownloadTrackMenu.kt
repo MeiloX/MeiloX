@@ -46,7 +46,7 @@ internal fun DownloadTrackMenu(
             ?.id?.toLongOrNull()?.takeIf { it > 0L }
     val isCompleted = task == null || task.status == DownloadStatus.COMPLETED
     val headerActions = buildList {
-        if (catalogId != null && canPlay) {
+        if ((song?.sourceType == SourceType.LOCAL && hasLocalFile && isCompleted) || (catalogId != null && canPlay)) {
             onAddToPlaylist?.let { action ->
                 add(GlasmioCascadingMenuItem(
                     title = stringResource(R.string.track_action_add_playlist),
@@ -54,6 +54,8 @@ internal fun DownloadTrackMenu(
                     onClick = action,
                 ))
             }
+        }
+        if (catalogId != null && canPlay && song?.sourceType != SourceType.LOCAL) {
             onShare?.let { action ->
                 add(GlasmioCascadingMenuItem(
                     title = stringResource(R.string.track_action_share),

@@ -1095,6 +1095,12 @@
     <string name="local_library_scan_hint">查找设备中的音频文件</string>
     <string name="local_library_permission">允许访问音频后即可扫描本地歌曲</string>
     <string name="local_library_scan_progress">正在扫描 %1$d / %2$d</string>
+    <string name="local_playlist_remove">从此歌单移除</string>
+    <string name="local_playlist_hint">匹配成功后同步到可编辑的歌单，其他歌曲仅保存在本机。</string>
+    <string name="local_playlist_synced">已同步到歌单</string>
+    <string name="local_playlist_badge">本地</string>
+    <string name="local_playlist_added">已添加到歌单，仅本机可见</string>
+    <string name="local_playlist_duplicate">这首歌已在本机歌单中</string>
     <string name="local_library_match">匹配歌曲信息</string>
     <string name="local_library_match_hint">选择匹配结果更新曲库信息，音频文件保持原样。</string>
     <string name="local_library_match_confirm">使用这份歌曲信息？</string>

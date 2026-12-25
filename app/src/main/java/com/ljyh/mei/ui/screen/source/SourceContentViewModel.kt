@@ -1,5 +1,12 @@
 package com.ljyh.mei.ui.screen.source
 
+import com.ljyh.mei.data.model.room.Song
+import com.ljyh.mei.data.model.toMediaMetadata
+import com.ljyh.mei.data.model.toSourceTrack
+import com.ljyh.mei.source.core.TrackMatcher
+import com.ljyh.mei.di.repository.DevicePlaylistLinks
+import com.ljyh.mei.di.repository.DeviceTrack
+import com.ljyh.mei.di.repository.mergeDeviceTracks
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.Gson
@@ -121,12 +128,13 @@ class SourceContentViewModel internal constructor(
     private val homeCache: SourceHomeFeedCache? = null,
     private val searchIndexDao: SourceTrackSearchIndexDao? = null,
     private val artistLogos: AppleArtistLogoResolver? = null,
+    private val deviceLinks: DevicePlaylistLinks? = null,
 ) : ViewModel() {
     @Inject constructor(router: SourceRouter, preferences: SourcePreferences, registry: ProviderRegistry,
         plugins: ScriptPluginManager, features: SourceFeatureClient, homeCache: SourceHomeFeedCache,
-        searchIndexDao: SourceTrackSearchIndexDao, artistLogos: AppleArtistLogoResolver) :
+        searchIndexDao: SourceTrackSearchIndexDao, artistLogos: AppleArtistLogoResolver, deviceLinks: DevicePlaylistLinks) :
         this(router, preferences, registry, plugins.installed, plugins::clearSession,
-            features, homeCache, searchIndexDao, artistLogos)
+            features, homeCache, searchIndexDao, artistLogos, deviceLinks)
     val providers = registry.providers
     val contentRevision = router.contentRevision
     val selectedProviderId = preferences.settings.map { it.preferredBrowseProvider }
@@ -219,6 +227,11 @@ class SourceContentViewModel internal constructor(
                                     error = SourceErrorCode.NETWORK)
                             }
                             return@account
+                        }
+                        // Online visits can paint the last playlist while the source revalidates its order.
+                        if (!sameOwner && !refreshing && provider?.status == SourceStatus.READY &&
+                            requested is SourceContentRequest.Detail && requested.ref is PlaylistRef) {
+                            restoreCachedPage(requested, provider, token, preview = true)
                         }
                         load(requested, id, token, append = false, refresh = refreshing, forceAccountRefresh = refreshing)
                         // Home originally publishes the complete recommendation feed, including later modules.
@@ -453,7 +466,7 @@ class SourceContentViewModel internal constructor(
                         } else previous.likedPlaylist
                         currentCoroutineContext().ensureActive()
                         if (token != generation || !sameOwner(boundProvider, previous)) return
-                        if (!append) mutableState.value = state.value.copy(title = info.title, artworkUrl = info.artworkUrl,
+                        if (!append && !previous.cachedSnapshot) mutableState.value = state.value.copy(title = info.title, artworkUrl = info.artworkUrl,
                             description = info.description, detail = SourceItem.PlaylistItem(info), likedPlaylist = likedPlaylist)
                         val cachedTracks = if (!append && !page.refresh && searchIndexDao != null &&
                             boundProvider is CatalogIndexCapability) {
@@ -647,7 +660,8 @@ class SourceContentViewModel internal constructor(
         return true
     }
 
-    private suspend fun restoreCachedPage(requested: SourceContentRequest, provider: MusicProvider, token: Long): Boolean {
+    private suspend fun restoreCachedPage(requested: SourceContentRequest, provider: MusicProvider, token: Long,
+        preview: Boolean = false): Boolean {
         val before = state.value
         val snapshotKey = requested.librarySnapshotKey()
         val home = requested is SourceContentRequest.Feed && requested.kind == FeedKind.HOME && requested.categoryId == null
@@ -675,7 +689,7 @@ class SourceContentViewModel internal constructor(
             }
             else -> return false
         }
-        mutableState.value = restored.copy(loading = false, refreshing = false, cachedSnapshot = true, hasMore = false,
+        mutableState.value = restored.copy(loading = preview, refreshing = false, cachedSnapshot = true, hasMore = false,
             hasSnapshotContent = true, error = null, nextCursor = null, nextOffset = restored.items.size)
         return true
     }
@@ -851,6 +865,70 @@ class SourceContentViewModel internal constructor(
                 router, current.providerId, value.collection, title, tracks, startIndex, current.hasMore,
                 current.nextCursor, current.nextOffset, account = current.account, initialAccountRevision = current.accountRevision)
             else -> null
+        }
+    }
+
+    internal suspend fun playlistPlaybackQueue(
+        ref: PlaylistRef,
+        local: List<DeviceTrack>,
+        selected: TrackRef?,
+        query: String,
+        search: SourceDetailTracks?,
+    ): Queue? {
+        val token = generation
+        val request = SourceContentRequest.Detail(ref)
+        // A preview has no continuation cursor. Wait for the first live page, not the full playlist.
+        val preview = state.value.cachedSnapshot && state.value.loading
+        if (preview) {
+            val live = state.first { !it.cachedSnapshot || !it.loading }
+            if (live.detail?.ref != ref || token != generation) return null
+            if (selected != null && selected.providerId != ProviderIds.LOCAL && live.items.none { it.ref == selected }) {
+                locateTrack(request, selected) ?: return null
+            }
+        }
+        val current = state.value
+        val playlist = (current.detail as? SourceItem.PlaylistItem)?.playlist ?: return null
+        if (token != generation || playlist.ref != ref || displayedRequest != request || this.request.value != request ||
+            provider(ref.providerId) !== displayedProvider) return null
+        val loaded = current.items.filterIsInstance<SourceItem.TrackItem>().map { it.track }
+        val searched = search?.takeIf { !preview && query.isNotBlank() && it.contentRevision == contentRevision.value }
+        val cloud = searched?.tracks?.takeIf { it.size > loaded.size } ?: loaded
+        val mixed = mergeDeviceTracks(cloud, local, playlist.trackCount)
+        val visible = if (query.isBlank()) mixed else sourceDetailMatches(mixed, query).map { it.value }
+        val start = if (selected == null) 0 else visible.indexOfFirst { it.ref == selected }
+        if (start !in visible.indices) return null
+        if (local.isEmpty()) {
+            return if (query.isBlank()) pagedQueue(request, loaded, start, current.title)
+            else filteredDetailQueue(ref, query, visible, start, searched?.isComplete == true || !current.hasMore)
+        }
+
+        // Freeze the order the user tapped. Local rows and search hits never advance the source cursor.
+        val catalog = router
+        var offset = current.nextOffset
+        var cursor = current.nextCursor
+        val prefixSize = cloud.size
+        val cursors = mutableSetOf(cursor)
+        val seenPages = mutableSetOf<List<TrackRef>>()
+        return SourceContentQueue.forPages(catalog, "mixed-${ref.providerId}-${ref.playlistId}", current.title,
+            visible, start, current.hasMore && searched?.isComplete != true,
+            accountRevision = current.accountRevision, devicePlaylist = ref) { page ->
+            var more: Boolean
+            var matches: List<Track>
+            do {
+                val result = catalog.playlistTracks(ref, PageRequest(offset, page.limit, cursor))
+                val next = result.nextCursor
+                if (result.items.size > page.limit) throw SourceException(SourceErrorCode.INVALID_RESPONSE)
+                if (result.hasMore) {
+                    val advanced = if (next != null) cursors.add(next) else seenPages.add(result.items.map(Track::ref))
+                    if (result.items.isEmpty() || !advanced) throw SourceException(SourceErrorCode.INVALID_RESPONSE)
+                }
+                val fresh = result.items.drop((prefixSize - offset).coerceAtLeast(0))
+                matches = if (query.isBlank()) fresh else sourceDetailMatches(fresh, query).map { it.value }
+                offset += result.items.size
+                cursor = next
+                more = result.hasMore
+            } while (more && matches.isEmpty())
+            SourcePage(matches, more, offset.toString())
         }
     }
 
@@ -1326,7 +1404,99 @@ class SourceContentViewModel internal constructor(
             else router.addTracks(ref, listOf(track), revision, owner)
         }
     }
+    internal enum class PlaylistAddition { Synced, Local, Duplicate }
+
+    private suspend fun matchLocalTrack(song: Song, providerId: String): TrackRef? {
+        val origin = song.toMediaMetadata().toSourceTrack()
+        require(origin.ref.providerId == ProviderIds.LOCAL)
+        val manual = preferences.snapshot().manualMatches[TrackRefCodec.encode(origin.ref) + "|" + providerId]
+        if (manual != null) return TrackRefCodec.decode(manual)?.takeIf { it.providerId == providerId }
+        if (ContentType.TRACK !in router.searchTypes(providerId) || origin.title.isBlank()) return null
+        val query = (origin.title + " " + origin.artists.joinToString(" ") { it.name }).trim()
+        val candidates = router.search(providerId, query, ContentType.TRACK, PageRequest(limit = 30)).items
+            .filterIsInstance<SourceItem.TrackItem>().map { it.track }
+        val matcher = TrackMatcher()
+        return matcher.automatic(matcher.rank(origin, candidates))?.track?.ref
+    }
+
+    internal suspend fun addLocalSong(ref: PlaylistRef, song: Song): PlaylistAddition {
+        val current = state.value
+        val owner = checkNotNull(displayedProvider)
+        val account = checkNotNull(current.account)
+        check(request.value == displayedRequest && displayedRequest is SourceContentRequest.Library)
+        val links = checkNotNull(deviceLinks)
+        val revision = current.accountRevision
+        suspend fun checkOwner() {
+            currentCoroutineContext().ensureActive()
+            check(current.providerId == ref.providerId && account.ref.instanceId == owner.instanceId &&
+                displayedProvider === owner && sameOwner(owner, current) && state.value.account?.ref == account.ref)
+            if (owner !is AccountRevisionCapability) check(router.account(owner.id, refresh = true)?.ref == account.ref)
+        }
+        checkOwner()
+        val liked = current.likedPlaylist?.ref == ref
+        val playlist = current.likedPlaylist?.takeIf { liked }
+            ?: current.items.filterIsInstance<SourceItem.PlaylistItem>().first { it.ref == ref }.playlist
+        val writable = if (liked) {
+            (owner as? LikeCapability)?.canWriteLikes == true
+        } else {
+            PlaylistEditAction.ADD_TRACKS in playlist.editableActions &&
+                SourceCapability.PLAYLIST_EDIT in owner.capabilities &&
+                PlaylistEditAction.ADD_TRACKS in (owner as? PlaylistEditCapability)?.playlistEditActions.orEmpty()
+        }
+        val match = try {
+            if (writable) matchLocalTrack(song, ref.providerId) else null
+        } catch (error: SourceException) {
+            if (!error.code.isSnapshotTransportFailure() && error.code != SourceErrorCode.UNSUPPORTED) throw error
+            null
+        }
+        val ids = try {
+            playlistTrackIds(ref, owner, null)
+        } catch (error: SourceException) {
+            if (!error.code.isSnapshotTransportFailure()) throw error
+            null
+        }
+        checkOwner()
+        if (match != null) {
+            require(match.providerId == ref.providerId && match.providerId != ProviderIds.LOCAL)
+            if (ids?.contains(match) != true) {
+                if (liked) router.setLiked(match, true, revision, owner, optimistic = true)
+                else router.addTracks(ref, listOf(match), revision, owner)
+            }
+            // Retire an earlier device-only copy only after a confirmed cloud write.
+            withContext(kotlinx.coroutines.NonCancellable) { links.unlink(ref, account, song) }
+            return PlaylistAddition.Synced
+        }
+        val added = links.add(ref, account, revision, song, ids?.firstOrNull()?.trackId, ids?.size ?: playlist.trackCount)
+        return if (added) PlaylistAddition.Local else PlaylistAddition.Duplicate
+    }
+
+    internal fun localTracks(ref: PlaylistRef, revision: String?): Flow<List<DeviceTrack>> = flow {
+        val links = deviceLinks ?: return@flow
+        val owner = displayedProvider ?: return@flow
+        if (owner.id != ref.providerId || state.value.accountRevision != revision) return@flow
+        emitAll(links.observe(ref, owner.instanceId, revision) {
+            router.account(ref.providerId)?.takeIf { sameOwner(owner, state.value) && state.value.accountRevision == revision }
+        })
+    }.catch {
+        timber.log.Timber.w(it, "Unable to read local playlist links")
+        emit(emptyList())
+    }
+
     fun removeTrack(ref: PlaylistRef, track: TrackRef) {
+        if (track.providerId == ProviderIds.LOCAL) {
+            val owner = displayedProvider ?: return
+            val current = state.value
+            if (current.detail?.ref != ref || owner.id != ref.providerId) return
+            viewModelScope.launch {
+                try {
+                    checkNotNull(deviceLinks).remove(ref, owner.instanceId, current.accountRevision, track) {
+                        router.account(ref.providerId)?.takeIf { sameOwner(owner, current) }
+                    }
+                } catch (cancelled: CancellationException) { throw cancelled
+                } catch (error: Exception) { mutableMessage.value = error.sourceCode() }
+            }
+            return
+        }
         val playlist = (state.value.detail as? SourceItem.PlaylistItem)?.playlist
         if (playlist == null || playlist.ref != ref || PlaylistEditAction.REMOVE_TRACKS !in playlist.editableActions) {
             mutableMessage.value = SourceErrorCode.UNSUPPORTED

@@ -126,7 +126,7 @@ internal fun SourceTrackActions(
     }
     val canAdd = !metadata.isLocal && !metadata.isPodcast &&
         PlaylistEditAction.ADD_TRACKS in editor?.playlistEditActions.orEmpty()
-    val canRemove = playlist != null && playlist.ref.providerId == metadata.trackRef.providerId &&
+    val canRemove = (metadata.isLocal && playlist != null) || playlist != null && playlist.ref.providerId == metadata.trackRef.providerId &&
         PlaylistEditAction.REMOVE_TRACKS in playlist.editableActions &&
         PlaylistEditAction.REMOVE_TRACKS in editor?.playlistEditActions.orEmpty()
     val likeProvider = provider?.takeIf {

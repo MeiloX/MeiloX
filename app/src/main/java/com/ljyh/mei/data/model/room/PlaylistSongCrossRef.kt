@@ -13,5 +13,6 @@ data class PlaylistSongCrossRef(
     val playlistId: String,
     val songId: String,
     val sortOrder: Int = 0,
-    val addedAt: Long = System.currentTimeMillis()
+    val addedAt: Long = System.currentTimeMillis(),
+    val beforeTrackId: String? = null,
 )
