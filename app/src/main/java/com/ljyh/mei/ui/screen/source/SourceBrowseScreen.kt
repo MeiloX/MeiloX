@@ -649,6 +649,16 @@ private fun sourcePlaylistPlayCount(count: Long): String = when {
     else -> count.toString()
 }
 
+// A saved default fills the initial tab only. It must never redirect a manual selection.
+internal fun sourceLibraryTab(
+    pages: List<LibraryPage>,
+    selected: LibraryPage?,
+    initial: LibraryPage?,
+): LibraryPage = selected?.takeIf { it in pages }
+    ?: initial?.takeIf { it in pages }
+    ?: pages.firstOrNull()
+    ?: LibraryPage.Songs
+
 internal fun sourceLibraryPages(collections: Set<LibraryCollection>, downloads: Boolean, style: LibraryStyle): List<LibraryPage> = buildList {
     if (LibraryCollection.LIKED_TRACKS in collections) add(LibraryPage.Songs)
     if (LibraryCollection.CREATED_PLAYLISTS in collections || LibraryCollection.SAVED_PLAYLISTS in collections) add(LibraryPage.Playlists)
@@ -724,10 +734,10 @@ fun SourceLibraryScreen(
         LibraryCollection.CREATED_PLAYLISTS, LibraryCollection.SAVED_PLAYLISTS -> LibraryPage.Playlists
         LibraryCollection.SAVED_ALBUMS -> LibraryPage.Albums
         LibraryCollection.FOLLOWED_ARTISTS -> LibraryPage.Artists
-        else -> defaultPage?.takeIf { it in pages } ?: pages.firstOrNull() ?: LibraryPage.Songs
+        else -> defaultPage
     }
-    var selectedPage by rememberSaveable(selectedId, category, initialCollection) { mutableStateOf(initialPage) }
-    val page = category ?: selectedPage.takeIf { it in pages } ?: pages.firstOrNull() ?: LibraryPage.Songs
+    var selectedPage by rememberSaveable(selectedId, category, initialCollection) { mutableStateOf<LibraryPage?>(null) }
+    val page = category ?: sourceLibraryTab(pages, selectedPage, initialPage)
     var playlistFilter by rememberSaveable(selectedId, openCreatedPlaylists) {
         mutableStateOf(if (openCreatedPlaylists) "created" else "all")
     }
@@ -791,17 +801,14 @@ fun SourceLibraryScreen(
         if (!categoryOverview && hasCoreCollection) viewModel.open(libraryRequest)
         if (!categoryOverview && needsCreated) resolvedCreatedViewModel?.open(createdLibraryRequest)
     }
+    // Only the Apple Music overview opens a separate destination for its default category.
     var appliedDefault by rememberSaveable { mutableStateOf(false) }
-    val needsDefaultRedirect = !appliedDefault && category == null && initialCollection == null &&
-        (defaultPage != null && defaultPage in overviewPages && (style == LibraryStyle.AppleMusic || selectedPage != defaultPage) ||
-            defaultPage == LibraryPage.History && preferences?.get(ListeningHistoryEnabledKey) != false)
-    LaunchedEffect(preferences, selectedId, provider, needsDefaultRedirect) {
-        if (!needsDefaultRedirect || preferences == null || selectedId.isBlank() || provider == null) return@LaunchedEffect
-        appliedDefault = true
-        if (defaultPage != null && defaultPage in overviewPages) {
-            if (style == LibraryStyle.AppleMusic) Screen.LibraryCategory.navigate(nav) { addPath(defaultPage!!.name) }
-            else openPage(defaultPage!!)
-        } else if (defaultPage == LibraryPage.History && preferences?.get(ListeningHistoryEnabledKey) != false) Screen.History.navigate(nav)
+    val defaultCategory = defaultPage?.takeIf { categoryOverview && it in overviewPages }
+    LaunchedEffect(selectedId, provider, defaultCategory) {
+        if (!appliedDefault && defaultCategory != null && selectedId.isNotBlank() && provider != null) {
+            appliedDefault = true
+            Screen.LibraryCategory.navigate(nav) { addPath(defaultCategory.name) }
+        }
     }
     if (categoryOverview) {
         val categories = if (LibraryCollection.FOLLOWED_ARTISTS in available) overviewPages + LibraryPage.Artists else overviewPages

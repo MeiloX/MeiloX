@@ -89,7 +89,10 @@ import com.ljyh.mei.constants.ListeningHistoryEnabledKey
 import com.ljyh.mei.constants.ListeningHistoryTabEnabledKey
 import com.ljyh.mei.constants.PodcastsEnabledKey
 import com.ljyh.mei.constants.PodcastsTabEnabledKey
-import com.ljyh.mei.source.api.ProviderIds
+import com.ljyh.mei.source.api.*
+import com.ljyh.mei.source.core.SourcePreferences
+import com.ljyh.mei.playback.DownloadSourceEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 import com.ljyh.mei.ui.component.sourceProfileFeatureScreen
 import com.ljyh.mei.ui.screen.source.SourceProfileState
 import com.ljyh.mei.ui.screen.source.SourceProfileViewModel
@@ -137,6 +140,41 @@ class MainNavigationInstrumentedTest {
     private val profileAction: SemanticsMatcher
         get() = hasContentDescription(sourceProfile.state.value.let { it.account?.displayName ?: it.providerName.ifBlank { text(R.string.settings_account) } }) and
             hasClickAction()
+
+    @Test
+    fun firstDownloadsTapStaysOnDownloadsWhenPlaylistsIsDefault() = withNavigationPreferences {
+        val store = compose.activity.dataStore
+        val preferences = SourcePreferences(store)
+        val previous = runBlocking { preferences.settings.first().preferredBrowseProvider }
+        val registry = EntryPointAccessors.fromApplication(compose.activity, DownloadSourceEntryPoint::class.java)
+            .sourceRouter().registry
+        // Signed-out real providers show a sign-in card instead of the segmented tabs.
+        val fixture = object : MusicProvider, LibraryCapability {
+            override val id = "test-library-tabs"
+            override val displayName = "Test library"
+            override val capabilities = setOf(SourceCapability.LIBRARY)
+            override val collections = setOf(LibraryCollection.SAVED_PLAYLISTS)
+            override suspend fun library(collection: LibraryCollection, page: PageRequest) =
+                SourcePage<SourceItem>(emptyList())
+        }
+        registry.register(fixture)
+        try {
+            runBlocking(Dispatchers.IO) {
+                store.edit { it[LibraryDefaultPageKey] = LibraryPage.Playlists.name }
+                preferences.update { it.copy(preferredBrowseProvider = fixture.id) }
+            }
+            showOnlyOptionalTab(Index.Library)
+            openTab(Index.Library)
+            val downloads = text(LibraryPage.Downloads.titleRes)
+            compose.waitUntil(10_000) { exists(hasText(text(R.string.library_filter_subscribed))) }
+            compose.onNodeWithText(downloads).performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(text(R.string.local_library_scan)).assertIsDisplayed()
+        } finally {
+            runBlocking(Dispatchers.IO) { preferences.update { it.copy(preferredBrowseProvider = previous) } }
+            registry.unregister(fixture.instanceId)
+        }
+    }
 
     @Test
     fun installedLinkFiltersOnlyClaimSupportedMusicPages() {

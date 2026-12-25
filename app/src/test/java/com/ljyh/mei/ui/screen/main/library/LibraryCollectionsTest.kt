@@ -6,6 +6,7 @@ import com.ljyh.mei.data.model.room.Playlist
 import com.ljyh.mei.di.repository.observeOwnedPlaylists
 import com.ljyh.mei.source.api.LibraryCollection
 import com.ljyh.mei.ui.screen.source.sourceLibraryPages
+import com.ljyh.mei.ui.screen.source.sourceLibraryTab
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -27,6 +28,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryCollectionsTest {
+    @Test fun firstManualTabWinsOverPlaylistDefaultAndLateProviderData() {
+        val pages = listOf(LibraryPage.Songs, LibraryPage.Playlists, LibraryPage.Downloads)
+        val default = LibraryPage.Playlists
+        assertEquals(default, sourceLibraryTab(pages, null, default))
+        assertEquals(LibraryPage.Downloads, sourceLibraryTab(pages, LibraryPage.Downloads, default))
+        val early = listOf(LibraryPage.Downloads)
+        assertEquals(LibraryPage.Downloads, sourceLibraryTab(early, null, default))
+        assertEquals(LibraryPage.Downloads, sourceLibraryTab(pages, early.single(), default))
+        assertEquals(default, sourceLibraryTab(pages.dropLast(1), LibraryPage.Downloads, default))
+        assertEquals(LibraryPage.Songs, sourceLibraryTab(pages, LibraryPage.Songs, LibraryPage.History))
+    }
+
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
