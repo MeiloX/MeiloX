@@ -23,7 +23,7 @@ internal fun devicePlaylistKey(ref: PlaylistRef, instance: ProviderInstanceId, a
 
 data class DeviceTrack(val track: Track, val beforeTrackId: String?, val originalCount: Int)
 
-// Newer cloud additions precede the local track. Use the original size only if the anchor disappeared.
+// Newer cloud additions precede the local track. Use the original size when no anchor exists or it disappeared.
 internal fun mergeDeviceTracks(cloud: List<Track>, local: List<DeviceTrack>, total: Int): List<Track> {
     if (local.isEmpty()) return cloud
     val positions = cloud.withIndex().associate { it.value.ref.trackId to it.index }

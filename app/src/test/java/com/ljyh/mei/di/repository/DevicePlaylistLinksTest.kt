@@ -31,6 +31,20 @@ class DevicePlaylistLinksTest {
             mergeDeviceTracks(listOf(cloud("4"), cloud("1")), listOf(orphan), 2))
     }
 
+    @Test fun unanchoredLocalTracksMergeByOriginalCount() {
+        val current = listOf(cloud("2"), cloud("1"))
+        val top = listOf(DeviceTrack(local("9"), null, 2))
+        assertEquals(listOf("local_9", "2", "1"), mergeDeviceTracks(current, top, 2).map { it.ref.trackId })
+        assertEquals(listOf("local_9", "2"), mergeDeviceTracks(listOf(cloud("2")), top, 2).map { it.ref.trackId })
+
+        val updated = listOf(cloud("4"), cloud("3"), cloud("2"), cloud("1"))
+        val multiple = listOf(DeviceTrack(local("10"), null, 3), DeviceTrack(local("9"), null, 2))
+        assertEquals(
+            listOf("4", "local_10", "3", "local_9", "2", "1"),
+            mergeDeviceTracks(updated, multiple, 4).map { it.ref.trackId },
+        )
+    }
+
     @Test fun scopedKeysDoNotCollideAcrossAccountsSourcesOrPlaylists() {
         val ref = PlaylistRef(ProviderIds.NETEASE, "42")
         val owner = ProviderInstanceId("primary")
