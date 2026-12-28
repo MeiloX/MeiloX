@@ -29,7 +29,7 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class DevicePlaylistLinksInstrumentedTest {
-    @Test fun mixedPlaybackPagesFromTheCloudAndOnlyConfidentMatchesSync() = runBlocking {
+    @Test fun localAddNeverSearchesOrWritesEvenWithAnExactMatchAndMixedPlaybackStillPages() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val ref = PlaylistRef("device-link-test", "playlist")
@@ -37,7 +37,7 @@ class DevicePlaylistLinksInstrumentedTest {
         val song = Song("local_22", "Song", listOf("Artist"), "", "", 180_000,
             path = "content://media/external/audio/media/22", sourceType = SourceType.LOCAL)
         val source = object : MusicProvider, AccountCapability, AccountRevisionCapability, LibraryCapability,
-            PlaylistCapability, PlaylistEditCapability, CatalogCapability {
+            PlaylistCapability, PlaylistEditCapability, CatalogCapability, CatalogIndexCapability {
             override val id = ref.providerId
             override val displayName = "Device playlist test"
             override val capabilities = setOf(SourceCapability.ACCOUNT, SourceCapability.LIBRARY, SourceCapability.SEARCH,
@@ -47,8 +47,12 @@ class DevicePlaylistLinksInstrumentedTest {
             override val playlistEditActions = setOf(PlaylistEditAction.ADD_TRACKS)
             val writes = mutableListOf<TrackRef>()
             val reads = mutableListOf<PageRequest>()
-            var rejectWrite = false
-            var candidates = listOf(recording, recording.copy(ref = TrackRef(id, "ambiguous")))
+            var searches = 0
+            var indexReads = 0
+            override suspend fun completeTrackIds(playlistId: String, collection: LibraryCollection?): SourceTrackIndex? {
+                indexReads++
+                return null
+            }
             override suspend fun account() = SourceAccount(SourceAccountRef(instanceId, ProviderAccountId("user")), "User")
             override suspend fun library(collection: LibraryCollection, page: PageRequest) =
                 SourcePage<SourceItem>(listOf(SourceItem.PlaylistItem(playlist(ref))))
@@ -59,10 +63,12 @@ class DevicePlaylistLinksInstrumentedTest {
                 return SourcePage(listOf(recording.copy(ref = TrackRef(id, "row-${page.offset}"))),
                     hasMore = page.offset == 0, nextCursor = "more".takeIf { page.offset == 0 })
             }
-            override suspend fun search(query: String, page: PageRequest) = SourcePage(candidates)
-            override suspend fun getTrack(ref: TrackRef) = candidates.firstOrNull { it.ref == ref }
+            override suspend fun search(query: String, page: PageRequest): SourcePage<Track> {
+                searches++
+                return SourcePage(listOf(recording))
+            }
+            override suspend fun getTrack(ref: TrackRef) = recording.takeIf { it.ref == ref }
             override suspend fun addTracks(ref: PlaylistRef, tracks: List<TrackRef>) {
-                if (rejectWrite) throw SourceException(SourceErrorCode.PERMISSION_DENIED)
                 writes.addAll(tracks)
             }
         }
@@ -76,7 +82,9 @@ class DevicePlaylistLinksInstrumentedTest {
                 withTimeout(10_000) {
                     model.open(library)
                     model.state.first { !it.loading && it.items.firstOrNull()?.ref == ref }
-                    assertEquals(PlaylistAddition.Local, model.addLocalSong(ref, song))
+                    assertEquals(PlaylistAddition.Local, model.addLocalSong(ref, song, model.state.value))
+                    assertEquals(0, source.searches)
+                    assertEquals(0, source.indexReads)
                     assertTrue(source.writes.isEmpty())
                     model.open(SourceContentRequest.Detail(ref))
                     val state = model.state.first { !it.loading && it.detail?.ref == ref }
@@ -92,15 +100,23 @@ class DevicePlaylistLinksInstrumentedTest {
                     } finally { queue.release() }
                     model.open(library)
                     model.state.first { !it.loading && it.items.firstOrNull()?.ref == ref }
-                    source.candidates = listOf(recording)
-                    source.rejectWrite = true
-                    val failed = runCatching { model.addLocalSong(ref, song) }.exceptionOrNull()
-                    assertEquals(SourceErrorCode.PERMISSION_DENIED, (failed as SourceException).code)
+                    val readsBeforeAdd = source.indexReads
+                    assertEquals(PlaylistAddition.Duplicate, model.addLocalSong(ref, song, model.state.value))
+                    val saved = links.observe(ref, source.instanceId, "session") { source.account() }.first().single()
+                    assertEquals(ProviderIds.LOCAL, saved.track.ref.providerId)
+                    assertNull(saved.beforeTrackId)
+                    assertEquals(2, saved.originalCount)
+                    links.remove(ref, source.instanceId, "session", saved.track.ref) { source.account() }
+                    assertEquals(PlaylistAddition.Local, model.addLocalSong(ref, song, model.state.value))
                     assertEquals(1, links.observe(ref, source.instanceId, "session") { source.account() }.first().size)
-                    source.rejectWrite = false
-                    assertEquals(PlaylistAddition.Synced, model.addLocalSong(ref, song))
-                    assertEquals(listOf(recording.ref), source.writes)
-                    assertTrue(links.observe(ref, source.instanceId, "session") { source.account() }.first().isEmpty())
+                    assertEquals(0, source.searches)
+                    assertEquals(readsBeforeAdd, source.indexReads)
+                    assertTrue(source.writes.isEmpty())
+                    val previousSelection = model.state.value
+                    source.accountRevision.value = "different-session"
+                    model.state.first { !it.loading && it.accountRevision == "different-session" }
+                    val stale = runCatching { model.addLocalSong(ref, song, previousSelection) }.exceptionOrNull()
+                    assertTrue(stale is IllegalStateException)
                     assertEquals(song.path, db.songDao().getById(song.id)?.path)
                 }
             }

@@ -1,9 +1,6 @@
 package com.ljyh.mei.ui.screen.source
 
 import com.ljyh.mei.data.model.room.Song
-import com.ljyh.mei.data.model.toMediaMetadata
-import com.ljyh.mei.data.model.toSourceTrack
-import com.ljyh.mei.source.core.TrackMatcher
 import com.ljyh.mei.di.repository.DevicePlaylistLinks
 import com.ljyh.mei.di.repository.DeviceTrack
 import com.ljyh.mei.di.repository.mergeDeviceTracks
@@ -1404,69 +1401,29 @@ class SourceContentViewModel internal constructor(
             else router.addTracks(ref, listOf(track), revision, owner)
         }
     }
-    internal enum class PlaylistAddition { Synced, Local, Duplicate }
+    internal enum class PlaylistAddition { Local, Duplicate }
 
-    private suspend fun matchLocalTrack(song: Song, providerId: String): TrackRef? {
-        val origin = song.toMediaMetadata().toSourceTrack()
-        require(origin.ref.providerId == ProviderIds.LOCAL)
-        val manual = preferences.snapshot().manualMatches[TrackRefCodec.encode(origin.ref) + "|" + providerId]
-        if (manual != null) return TrackRefCodec.decode(manual)?.takeIf { it.providerId == providerId }
-        if (ContentType.TRACK !in router.searchTypes(providerId) || origin.title.isBlank()) return null
-        val query = (origin.title + " " + origin.artists.joinToString(" ") { it.name }).trim()
-        val candidates = router.search(providerId, query, ContentType.TRACK, PageRequest(limit = 30)).items
-            .filterIsInstance<SourceItem.TrackItem>().map { it.track }
-        val matcher = TrackMatcher()
-        return matcher.automatic(matcher.rank(origin, candidates))?.track?.ref
-    }
-
-    internal suspend fun addLocalSong(ref: PlaylistRef, song: Song): PlaylistAddition {
-        val current = state.value
+    internal suspend fun addLocalSong(
+        ref: PlaylistRef, song: Song, current: SourceContentState,
+    ): PlaylistAddition {
         val owner = checkNotNull(displayedProvider)
         val account = checkNotNull(current.account)
         check(request.value == displayedRequest && displayedRequest is SourceContentRequest.Library)
         val links = checkNotNull(deviceLinks)
         val revision = current.accountRevision
-        suspend fun checkOwner() {
-            currentCoroutineContext().ensureActive()
-            check(current.providerId == ref.providerId && account.ref.instanceId == owner.instanceId &&
-                displayedProvider === owner && sameOwner(owner, current) && state.value.account?.ref == account.ref)
-            if (owner !is AccountRevisionCapability) check(router.account(owner.id, refresh = true)?.ref == account.ref)
-        }
-        checkOwner()
-        val liked = current.likedPlaylist?.ref == ref
-        val playlist = current.likedPlaylist?.takeIf { liked }
+        currentCoroutineContext().ensureActive()
+        check(current.providerId == ref.providerId && account.ref.instanceId == owner.instanceId &&
+            displayedProvider === owner && sameOwner(owner, current) && state.value.account?.ref == account.ref)
+        if (owner !is AccountRevisionCapability) check(router.account(owner.id, refresh = true)?.ref == account.ref)
+        val latest = state.value
+        check(request.value == displayedRequest && displayedProvider === owner &&
+            latest.accountRevision == revision && latest.account?.ref == account.ref)
+
+        val playlist = current.likedPlaylist?.takeIf { it.ref == ref }
             ?: current.items.filterIsInstance<SourceItem.PlaylistItem>().first { it.ref == ref }.playlist
-        val writable = if (liked) {
-            (owner as? LikeCapability)?.canWriteLikes == true
-        } else {
-            PlaylistEditAction.ADD_TRACKS in playlist.editableActions &&
-                SourceCapability.PLAYLIST_EDIT in owner.capabilities &&
-                PlaylistEditAction.ADD_TRACKS in (owner as? PlaylistEditCapability)?.playlistEditActions.orEmpty()
-        }
-        val match = try {
-            if (writable) matchLocalTrack(song, ref.providerId) else null
-        } catch (error: SourceException) {
-            if (!error.code.isSnapshotTransportFailure() && error.code != SourceErrorCode.UNSUPPORTED) throw error
-            null
-        }
-        val ids = try {
-            playlistTrackIds(ref, owner, null)
-        } catch (error: SourceException) {
-            if (!error.code.isSnapshotTransportFailure()) throw error
-            null
-        }
-        checkOwner()
-        if (match != null) {
-            require(match.providerId == ref.providerId && match.providerId != ProviderIds.LOCAL)
-            if (ids?.contains(match) != true) {
-                if (liked) router.setLiked(match, true, revision, owner, optimistic = true)
-                else router.addTracks(ref, listOf(match), revision, owner)
-            }
-            // Retire an earlier device-only copy only after a confirmed cloud write.
-            withContext(kotlinx.coroutines.NonCancellable) { links.unlink(ref, account, song) }
-            return PlaylistAddition.Synced
-        }
-        val added = links.add(ref, account, revision, song, ids?.firstOrNull()?.trackId, ids?.size ?: playlist.trackCount)
+
+        // The picker already knows the size. Keep the file identity and merge by count without fetching cloud IDs.
+        val added = links.add(ref, account, revision, song, beforeTrackId = null, count = playlist.trackCount)
         return if (added) PlaylistAddition.Local else PlaylistAddition.Duplicate
     }
 

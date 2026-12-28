@@ -74,9 +74,8 @@ internal fun LocalPlaylistPickerSheet(
         saving = true
         scope.launch {
             try {
-                val added = model.addLocalSong(ref, song)
+                val added = model.addLocalSong(ref, song, state)
                 val message = when (added) {
-                    SourceContentViewModel.PlaylistAddition.Synced -> R.string.local_playlist_synced
                     SourceContentViewModel.PlaylistAddition.Local -> R.string.local_playlist_added
                     SourceContentViewModel.PlaylistAddition.Duplicate -> R.string.local_playlist_duplicate
                 }

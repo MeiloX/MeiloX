@@ -1096,8 +1096,7 @@
     <string name="local_library_permission">允許存取音訊後即可掃描本機歌曲</string>
     <string name="local_library_scan_progress">正在掃描 %1$d / %2$d</string>
     <string name="local_playlist_remove">從此歌單移除</string>
-    <string name="local_playlist_hint">配對成功後同步至可編輯的歌單，其他歌曲僅儲存在本機。</string>
-    <string name="local_playlist_synced">已同步至歌單</string>
+    <string name="local_playlist_hint">本機歌曲僅在此裝置的歌單中顯示，不會同步至雲端。</string>
     <string name="local_playlist_badge">本機</string>
     <string name="local_playlist_added">已加入歌單，僅本機可見</string>
     <string name="local_playlist_duplicate">這首歌已在本機歌單中</string>
