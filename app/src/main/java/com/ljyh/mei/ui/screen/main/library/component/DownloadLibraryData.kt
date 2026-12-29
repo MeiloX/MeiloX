@@ -4,6 +4,8 @@ import com.ljyh.mei.data.model.room.DownloadStatus
 import com.ljyh.mei.data.model.room.DownloadTask
 import com.ljyh.mei.data.model.room.Song
 import com.ljyh.mei.data.model.room.SourceType
+import com.ljyh.mei.utils.DownloadManager.DeleteTarget
+import com.ljyh.mei.utils.DownloadManager.DeleteKind
 
 data class DownloadLibraryEntry(
     val key: String,
@@ -19,6 +21,20 @@ data class DownloadLibraryEntry(
     val canPlay: Boolean get() = !song?.path.isNullOrBlank() &&
         (song?.sourceType == SourceType.DOWNLOAD || task == null || task.status == DownloadStatus.COMPLETED)
     val isLocal: Boolean get() = song?.sourceType == SourceType.LOCAL
+}
+
+internal fun DownloadLibraryEntry.deleteTarget(filter: DownloadLibraryFilter): DeleteTarget? {
+    val path = song?.path?.takeIf(String::isNotBlank)
+    val kind = when {
+        filter == DownloadLibraryFilter.Active -> DeleteKind.TASK
+        isLocal && path != null -> DeleteKind.LOCAL
+        song?.sourceType == SourceType.DOWNLOAD && path != null &&
+            (filter == DownloadLibraryFilter.Downloaded || task == null || task.status == DownloadStatus.COMPLETED) ->
+            DeleteKind.DOWNLOAD
+        task != null -> DeleteKind.TASK
+        else -> return null
+    }
+    return DeleteTarget(key, task?.requestId, path.orEmpty(), kind, task?.status == DownloadStatus.COMPLETED)
 }
 
 enum class DownloadLibraryFilter { All, Downloaded, Local, Active }

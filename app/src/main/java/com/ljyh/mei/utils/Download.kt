@@ -213,13 +213,100 @@ object DownloadManager {
         }
     }
 
-    private suspend fun deleteTaskLocked(context: Context, db: AppDatabase, songId: String): Boolean {
+    internal enum class DeleteKind { DOWNLOAD, LOCAL, TASK }
+    internal data class DeleteTarget(
+        val songId: String,
+        val requestId: String?,
+        val path: String,
+        val kind: DeleteKind = DeleteKind.DOWNLOAD,
+        val completed: Boolean = true,
+    ) {
+        val needsSystemDelete: Boolean get() = kind == DeleteKind.LOCAL && path.startsWith("content://")
+    }
+
+    internal suspend fun canDeleteLocal(db: AppDatabase, target: DeleteTarget): Boolean {
+        val song = db.songDao().getById(target.songId)
+        return target.kind == DeleteKind.LOCAL && song?.sourceType == SourceType.LOCAL &&
+            song.path == target.path && !db.songDao().hasOtherSongAtPath(target.songId, target.path)
+    }
+
+    internal fun deleteSelected(
+        context: Context, targets: Set<DeleteTarget>, systemDeleted: Set<DeleteTarget> = emptySet(),
+    ) = managementScope.async {
+        val db = AppDatabase.getDatabase(context)
+        targets.filterNot { target ->
+            try {
+                operations.withLock {
+                    when (target.kind) {
+                        DeleteKind.TASK -> removeTaskOnly(context, db, target)
+                        DeleteKind.DOWNLOAD -> if (target.requestId != null) {
+                            deleteTaskLocked(context, db, target.songId, target)
+                        } else removeStandalone(context, db, target, false)
+                        DeleteKind.LOCAL -> removeStandalone(context, db, target, target in systemDeleted)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Timber.w(error, "Failed to delete selected library entry")
+                false
+            }
+        }.toSet()
+    }
+
+    private suspend fun removeTaskOnly(context: Context, db: AppDatabase, target: DeleteTarget): Boolean {
+        val removed = db.withTransaction {
+            val task = db.downloadDao().getBySongId(target.songId) ?: return@withTransaction null
+            // Do not remove a replacement or a task that finished after selection.
+            if (task.requestId != target.requestId || (task.status == DownloadStatus.COMPLETED) != target.completed)
+                return@withTransaction null
+            db.downloadDao().delete(target.songId)
+            task
+        } ?: return false
+        cancelRequest(context, removed)
+        return true
+    }
+
+    private suspend fun removeStandalone(
+        context: Context, db: AppDatabase, target: DeleteTarget, systemDeleted: Boolean,
+    ): Boolean = localAudioPublicationMutex.withLock {
+        db.withTransaction {
+            val song = db.songDao().getById(target.songId) ?: return@withTransaction false
+            if (target.path.isBlank() || song.path != target.path) return@withTransaction false
+            if (target.kind == DeleteKind.LOCAL) {
+                if (!canDeleteLocal(db, target)) return@withTransaction false
+                if (target.needsSystemDelete) {
+                    if (!systemDeleted) return@withTransaction false
+                } else if (!removeDownloadedPath(context, target.path)) return@withTransaction false
+                db.songDao().updatePath(song.id, null)
+            } else {
+                if (song.sourceType != SourceType.DOWNLOAD || db.downloadDao().getBySongId(song.id) != null)
+                    return@withTransaction false
+                if (!db.songDao().hasOtherSongAtPath(song.id, target.path)) {
+                    if (!removeDownloadedPath(context, target.path)) return@withTransaction false
+                    deleteDownloadedArtwork(context, target.path)
+                }
+                db.songDao().updateSong(song.withoutDownload(context, ""))
+            }
+            true
+        }
+    }
+
+    private suspend fun deleteTaskLocked(
+        context: Context, db: AppDatabase, songId: String, expected: DeleteTarget? = null,
+    ): Boolean {
         try {
             val snapshot = db.withTransaction {
                 val task = db.downloadDao().getBySongId(songId) ?: return@withTransaction null
+                val path = db.songDao().getById(songId)?.takeIf { it.sourceType == SourceType.DOWNLOAD }?.path
+                // A replacement download may have started while the confirmation was open.
+                if (expected != null && (task.requestId != expected.requestId ||
+                        (task.status == DownloadStatus.COMPLETED) != expected.completed || path != expected.path)) {
+                    return@withTransaction null
+                }
                 db.downloadDao().pauseActive(songId, task.requestId)
-                task to db.songDao().getById(songId)?.takeIf { it.sourceType == SourceType.DOWNLOAD }?.path
-            } ?: return true
+                task to path
+            } ?: return expected == null
             val (task, path) = snapshot
             cancelRequest(context, task)
             return localAudioPublicationMutex.withLock {

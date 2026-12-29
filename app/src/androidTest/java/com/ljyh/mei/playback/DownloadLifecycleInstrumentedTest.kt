@@ -430,6 +430,74 @@ class DownloadLifecycleInstrumentedTest {
         }
     }
 
+    @Test fun batchTasksKeepAudioAndLocalDeletionRequiresCorrectOwnership() = runBlocking {
+        val db = AppDatabase.getDatabase(context)
+        val files = List(3) { File.createTempFile("selection-", ".wav", context.cacheDir) }
+        val ids = files.map { UUID.randomUUID().toString() }
+        val request = UUID.randomUUID().toString()
+        try {
+            files.forEachIndexed { index, file ->
+                db.songDao().insertSong(Song(ids[index], "Fixture", emptyList(), "", "", 1000,
+                    path = file.absolutePath, sourceType = if (index == 1) SourceType.LOCAL else SourceType.DOWNLOAD))
+            }
+            db.downloadDao().insert(DownloadTask(ids[0], status = DownloadStatus.PAUSED, requestId = request))
+            val task = DownloadManager.DeleteTarget(ids[0], request, files[0].absolutePath,
+                DownloadManager.DeleteKind.TASK, completed = false)
+            val local = DownloadManager.DeleteTarget(ids[1], null, files[1].absolutePath, DownloadManager.DeleteKind.LOCAL)
+            val wrongOwner = local.copy(songId = ids[2], path = files[2].absolutePath)
+            assertEquals(setOf(wrongOwner), DownloadManager.deleteSelected(context, setOf(task, local, wrongOwner)).await())
+            assertNull(db.downloadDao().getBySongId(ids[0]))
+            assertTrue(files[0].exists())
+            assertEquals(files[0].absolutePath, db.songDao().getById(ids[0])?.path)
+            assertFalse(files[1].exists())
+            assertNull(db.songDao().getById(ids[1])?.path)
+            assertTrue(files[2].exists())
+            val orphan = wrongOwner.copy(kind = DownloadManager.DeleteKind.DOWNLOAD)
+            assertTrue(DownloadManager.deleteSelected(context, setOf(orphan)).await().isEmpty())
+            assertFalse(files[2].exists())
+        } finally {
+            ids.forEach { db.downloadDao().delete(it); db.songDao().deleteById(it) }
+            files.forEach { it.delete() }
+        }
+    }
+
+    @Test fun selectedDeletionPreservesUnselectedAndReplacedFiles() = runBlocking {
+        val db = AppDatabase.getDatabase(context)
+        val targets = List(4) {
+            val file = File.createTempFile("batch-test-", ".wav", context.cacheDir)
+            DownloadManager.DeleteTarget(UUID.randomUUID().toString(), UUID.randomUUID().toString(), file.absolutePath)
+        }
+        try {
+            for (target in targets) {
+                db.downloadDao().insert(DownloadTask(target.songId, status = DownloadStatus.COMPLETED,
+                    requestId = requireNotNull(target.requestId)))
+                db.songDao().insertSong(Song(target.songId, "Fixture", emptyList(), "", "", 1000,
+                    path = target.path, sourceType = SourceType.DOWNLOAD))
+            }
+            val replaced = targets[2]
+            db.downloadDao().insert(DownloadTask(replaced.songId, status = DownloadStatus.COMPLETED,
+                requestId = UUID.randomUUID().toString()))
+            val failed = DownloadManager.deleteSelected(context, targets.take(3).toSet()).await()
+            assertEquals(setOf(replaced), failed)
+            for (target in targets.take(2)) {
+                assertFalse(File(target.path).exists())
+                assertNull(db.downloadDao().getBySongId(target.songId))
+                assertNull(db.songDao().getById(target.songId)?.path)
+            }
+            for (target in targets.drop(2)) {
+                assertTrue(File(target.path).exists())
+                assertNotNull(db.downloadDao().getBySongId(target.songId))
+                assertEquals(target.path, db.songDao().getById(target.songId)?.path)
+            }
+        } finally {
+            for (target in targets) {
+                db.downloadDao().delete(target.songId)
+                db.songDao().deleteById(target.songId)
+                File(target.path).delete()
+            }
+        }
+    }
+
     @Test fun bulkDeletionKeepsFailuresAndFilesSharedWithLocalTracks() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val dir = File(context.cacheDir, "bulk-delete-${UUID.randomUUID()}").apply { mkdirs() }

@@ -7,12 +7,39 @@ import com.ljyh.mei.data.model.room.SourceType
 import com.ljyh.mei.ui.screen.main.library.component.DownloadLibraryFilter
 import com.ljyh.mei.ui.screen.main.library.component.DownloadLibrarySort
 import com.ljyh.mei.ui.screen.main.library.component.buildDownloadLibraryEntries
+import com.ljyh.mei.ui.screen.main.library.component.deleteTarget
+import com.ljyh.mei.utils.DownloadManager.DeleteKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DownloadLibraryDataTest {
+    @Test
+    fun batchDeletionFollowsVisibleFilterAndSeparatesFilesFromTasks() {
+        val songs = listOf(song("one", source = SourceType.DOWNLOAD), song("two", source = SourceType.DOWNLOAD),
+            song("local"), song("pending", source = SourceType.DOWNLOAD), song("orphan", source = SourceType.DOWNLOAD))
+        val tasks = listOf("one", "two", "local", "missing").map {
+            DownloadTask(it, status = DownloadStatus.COMPLETED, requestId = "original")
+        } + DownloadTask("pending", status = DownloadStatus.PENDING)
+        fun targets(filter: DownloadLibraryFilter, search: String = "") =
+            buildDownloadLibraryEntries(songs, tasks, query = search, filter = filter)
+                .mapNotNull { it.deleteTarget(filter) }.associateBy { it.songId }
+        val all = targets(DownloadLibraryFilter.All)
+        assertEquals(setOf("one", "two", "local", "pending", "missing", "orphan"), all.keys)
+        assertEquals(DeleteKind.LOCAL, all["local"]?.kind)
+        assertEquals(DeleteKind.TASK, all["pending"]?.kind)
+        assertEquals(DeleteKind.TASK, all["missing"]?.kind)
+        assertEquals(DeleteKind.DOWNLOAD, all["orphan"]?.kind)
+        assertEquals(setOf("local"), targets(DownloadLibraryFilter.Local).keys)
+        assertEquals(setOf("pending"), targets(DownloadLibraryFilter.Active).keys)
+        assertEquals(setOf("one", "two", "pending", "orphan"), targets(DownloadLibraryFilter.Downloaded).keys)
+        val selected = targets(DownloadLibraryFilter.Downloaded, "Song one").values.single()
+        assertEquals("one", selected.songId)
+        assertFalse(selected == selected.copy(requestId = "new"))
+        assertFalse(selected == selected.copy(path = "content://audio/new"))
+    }
+
     @Test
     fun joinsDownloadsAndKeepsTasksWithoutDuplicatingScannedFiles() {
         val downloaded = song("12", path = "content://audio/42", source = SourceType.DOWNLOAD)

@@ -856,6 +856,13 @@
     <string name="album_subscribe">Save album</string>
     <string name="album_unsubscribe">Remove album</string>
     <string name="album_refresh">Refresh</string>
+    <string name="download_selection_count">%1$d selected</string>
+    <string name="download_select_none">None</string>
+    <string name="download_delete_selected">Delete %1$d selected items?</string>
+    <string name="batch_remove_downloads">Remove %1$d downloaded files and their records.</string>
+    <string name="batch_remove_device">Delete %1$d local audio files from this device.</string>
+    <string name="batch_remove_tasks">Cancel and remove %1$d tasks. Existing audio files will be kept.</string>
+    <string name="download_delete_failures">%1$d items were not deleted.</string>
     <string name="album_select_all">Select all</string>
     <string name="album_download_selected">Download selected</string>
     <string name="detail_playlist_menu">Playlist actions</string>
