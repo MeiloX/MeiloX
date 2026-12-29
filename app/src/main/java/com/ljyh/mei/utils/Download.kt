@@ -271,13 +271,17 @@ object DownloadManager {
         context: Context, db: AppDatabase, target: DeleteTarget, systemDeleted: Boolean,
     ): Boolean = localAudioPublicationMutex.withLock {
         db.withTransaction {
-            val song = db.songDao().getById(target.songId) ?: return@withTransaction false
-            if (target.path.isBlank() || song.path != target.path) return@withTransaction false
+            val song = db.songDao().getById(target.songId)
+            if (systemDeleted && target.needsSystemDelete) {
+                // The system already removed this file. Detach it unless a scan did so first
+                // or the row now refers to another file.
+                if (song?.path == target.path) db.songDao().updatePath(song.id, null)
+                return@withTransaction true
+            }
+            if (song == null || target.path.isBlank() || song.path != target.path) return@withTransaction false
             if (target.kind == DeleteKind.LOCAL) {
-                if (!canDeleteLocal(db, target)) return@withTransaction false
-                if (target.needsSystemDelete) {
-                    if (!systemDeleted) return@withTransaction false
-                } else if (!removeDownloadedPath(context, target.path)) return@withTransaction false
+                if (target.needsSystemDelete || !canDeleteLocal(db, target)) return@withTransaction false
+                if (!removeDownloadedPath(context, target.path)) return@withTransaction false
                 db.songDao().updatePath(song.id, null)
             } else {
                 if (song.sourceType != SourceType.DOWNLOAD || db.downloadDao().getBySongId(song.id) != null)

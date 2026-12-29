@@ -461,6 +461,43 @@ class DownloadLifecycleInstrumentedTest {
         }
     }
 
+    @Test fun approvedSystemDeletionClearsOnlyTheRemovedPath() = runBlocking {
+        val db = AppDatabase.getDatabase(context)
+        val resolver = context.contentResolver
+        val uri = checkNotNull(resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL),
+            android.content.ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, "batch-${UUID.randomUUID()}.wav")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/MeiloX-test-fixtures/")
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
+            }))
+        val target = DownloadManager.DeleteTarget(UUID.randomUUID().toString(), null, uri.toString(),
+            DownloadManager.DeleteKind.LOCAL)
+        var removed = false
+        try {
+            db.songDao().insertSong(Song(target.songId, "Fixture", emptyList(), "", "", 1000,
+                path = target.path, sourceType = SourceType.LOCAL))
+            assertTrue(com.ljyh.mei.ui.screen.main.library.component.isMediaStoreItemUri(target.path))
+            assertTrue(DownloadManager.canDeleteLocal(db, target))
+            MediaStore.createDeleteRequest(resolver, listOf(uri))
+            assertEquals(setOf(target), DownloadManager.deleteSelected(context, setOf(target)).await())
+            assertEquals(target.path, db.songDao().getById(target.songId)?.path)
+
+            assertEquals(1, resolver.delete(uri, null, null))
+            removed = true
+            suspend fun cleanUp() = DownloadManager.deleteSelected(context, setOf(target), setOf(target)).await()
+            assertTrue(cleanUp().isEmpty())
+            assertNull(db.songDao().getById(target.songId)?.path)
+            // A scan may have detached the path first, or attached another file to the row.
+            assertTrue(cleanUp().isEmpty())
+            db.songDao().updatePath(target.songId, "content://media/external/audio/media/0")
+            assertTrue(cleanUp().isEmpty())
+            assertEquals("content://media/external/audio/media/0", db.songDao().getById(target.songId)?.path)
+        } finally {
+            db.songDao().deleteById(target.songId)
+            if (!removed) resolver.delete(uri, null, null)
+        }
+    }
+
     @Test fun selectedDeletionPreservesUnselectedAndReplacedFiles() = runBlocking {
         val db = AppDatabase.getDatabase(context)
         val targets = List(4) {

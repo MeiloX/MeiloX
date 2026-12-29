@@ -163,24 +163,27 @@ internal fun LibraryDownloadsPage(
         buildDownloadLibraryEntries(songs, tasks, "", DownloadLibraryFilter.All, DownloadLibrarySort.Recent)
     }
     val targets = remember(entries, filter) { entries.mapNotNull { it.deleteTarget(filter) }.associateBy { it.songId } }
-    var selecting by remember { mutableStateOf(false) }
+    var selectionActive by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<DeleteTarget>()) }
     var confirmation by remember { mutableStateOf<Set<DeleteTarget>?>(null) }
-    var deleting by remember { mutableStateOf(false) }
-    val checked = selected.filterTo(mutableSetOf()) { targets[it.songId] == it }
+    val checked = remember(selected, targets) { selected.filterTo(mutableSetOf()) { targets[it.songId] == it } }
     val allChecked = checked.isNotEmpty() && checked.size == targets.size
-    val visibleEntries = if (selecting) entries.filter { it.key in targets } else entries
     fun finishSelection() {
-        selecting = false
+        selectionActive = false
         selected = emptySet()
         confirmation = null
     }
-    val deleteBatch = rememberBatchDeletion(db) { failed ->
-        deleting = false
+    val batchDeletion = rememberBatchDeletion { failed ->
         if (failed.isEmpty()) finishSelection() else {
+            selectionActive = true
             selected = failed
-            Toast.makeText(context, context.getString(R.string.download_delete_failures, failed.size), Toast.LENGTH_SHORT).show()
         }
+    }
+    val deleting = batchDeletion.isRunning
+    // A batch restored after recreation reopens selection mode.
+    val selecting = selectionActive || deleting
+    val visibleEntries = remember(selecting, entries, targets) {
+        if (selecting) entries.filter { it.key in targets } else entries
     }
     androidx.activity.compose.BackHandler(enabled = selecting && confirmation == null) {
         if (!deleting) finishSelection()
@@ -219,7 +222,7 @@ internal fun LibraryDownloadsPage(
                 meiloxHeaderAction("downloads.all", stringResource(if (allChecked) R.string.download_select_none else R.string.album_select_all),
                     onClick = { selected = if (allChecked) emptySet() else targets.values.toSet() },
                     enabled = !deleting && targets.isNotEmpty(), visualKey = allChecked,
-                ) { Text(stringResource(if (allChecked) R.string.download_select_none else R.string.album_select_all), style = IosTypography.caption) },
+                ) { SfIcon(if (allChecked) "checklist.unchecked" else "checklist.checked", null, size = 18.dp) },
                 meiloxHeaderAction("downloads.delete", stringResource(R.string.delete),
                     onClick = { if (checked.isNotEmpty() && !deleting) confirmation = checked.toSet() },
                     enabled = checked.isNotEmpty() && !deleting,
@@ -229,7 +232,7 @@ internal fun LibraryDownloadsPage(
                 ) { SfIcon("xmark", null, size = 17.dp) },
             ) else listOfNotNull(
                 if (targets.isNotEmpty()) meiloxHeaderAction("downloads.select", stringResource(R.string.album_multi_select),
-                    onClick = { focus.clearFocus(); searchActive = false; selecting = true },
+                    onClick = { focus.clearFocus(); searchActive = false; selectionActive = true },
                 ) { SfIcon("checkmark.circle", null, size = 18.dp) } else null,
                 meiloxHeaderAction(
                     key = "library-downloads.sort",
@@ -317,47 +320,34 @@ internal fun LibraryDownloadsPage(
             }
         }
         items(visibleEntries, key = { it.key }, contentType = { "offline-song" }) { entry ->
-            val target = targets[entry.key]
-            val isChecked = target in checked
-            fun toggle() {
-                if (target != null && !deleting) selected = if (isChecked) checked - target else checked + target
-            }
-            Row(Modifier.padding(horizontal = if (landscape) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (selecting) {
-                    GlasmioIconButton(onClick = ::toggle, enabled = !deleting) {
-                        SfIcon(if (isChecked) "checkmark.circle.fill" else "circle", entry.title,
-                            size = 21.dp, tint = if (isChecked) colors.accent else colors.secondaryContent)
-                    }
-                }
+            val rowModifier = Modifier.padding(horizontal = if (landscape) 0.dp else 4.dp)
+            val showDivider = entry.key != visibleEntries.lastOrNull()?.key
+            val target = if (selecting) targets[entry.key] else null
+            if (target != null) DownloadSelectionRow(
+                entry = entry,
+                checked = target in checked,
+                enabled = !deleting,
+                onToggle = { if (!deleting) selected = if (target in selected) selected - target else selected + target },
+                showDivider = showDivider,
+                modifier = rowModifier,
+            ) else Box(rowModifier) {
                 DownloadLibraryRow(
                     entry = entry,
-                    onPlay = { if (selecting) toggle() else play(entry) },
-                    onMore = if (selecting) null else ({ selection = entry.key to it }),
+                    onPlay = { play(entry) },
+                    onMore = { selection = entry.key to it },
                     menuAnchorState = trackMenuAnchor,
-                    showDivider = entry.key != visibleEntries.lastOrNull()?.key,
+                    showDivider = showDivider,
                 )
             }
         }
     }
 
-    rememberAlertContent(confirmation)?.let { snapshot ->
-        GlasmioAlertDialog(
-            visible = confirmation != null,
-            onDismissRequest = { confirmation = null },
-            title = stringResource(R.string.download_delete_selected, snapshot.size),
-            message = batchDeleteMessage(snapshot),
-            buttons = listOf(
-                GlasmioAlertButtonSpec(stringResource(R.string.cancel), { confirmation = null }, GlasmioAlertButtonRole.Cancel),
-                GlasmioAlertButtonSpec(stringResource(R.string.delete), {
-                    if (confirmation != null && !deleting) {
-                        confirmation = null
-                        deleting = true
-                        if (scan.isScanning) viewModel.cancelScan()
-                        deleteBatch(snapshot)
-                    }
-                }, GlasmioAlertButtonRole.Destructive),
-            ),
-        )
+    BatchDeleteConfirmation(confirmation, onDismiss = { confirmation = null }) { snapshot ->
+        if (!deleting) {
+            confirmation = null
+            if (scan.isScanning) viewModel.cancelScan()
+            batchDeletion.start(snapshot)
+        }
     }
 
     if (sortOpen) GlasmioCascadingMenu(
@@ -469,6 +459,7 @@ internal fun DownloadLibraryRow(
     landscape: Boolean = rememberDeviceInfo().usesWideLayout,
     showDivider: Boolean = true,
     menuAnchorState: TrackMenuAnchorState? = null,
+    selecting: Boolean = false,
 ) {
     val colors = LocalGlassColors.current
     val task = entry.task
@@ -489,9 +480,10 @@ internal fun DownloadLibraryRow(
             album = entry.album,
             suffix = detail,
             suffixColor = if (task?.status == DownloadStatus.FAILED) colors.destructive else colors.secondaryContent,
-            onClick = if (entry.canPlay) onPlay else null,
+            // In selection mode the enclosing DownloadSelectionRow handles every tap.
+            onClick = if (entry.canPlay && !selecting) onPlay else null,
             fullWidthTrackPress = true,
-            copyNamesOnLongPress = onMore != null,
+            copyNamesOnLongPress = !selecting,
             onMore = onMore,
             menuAnchorState = menuAnchorState,
             showDivider = showDivider,
