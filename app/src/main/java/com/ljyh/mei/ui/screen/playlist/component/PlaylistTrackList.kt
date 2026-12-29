@@ -43,6 +43,7 @@ import com.ljyh.mei.constants.PlaylistTrackTableHeaderKey
 import com.ljyh.mei.data.model.mediaId
 import com.ljyh.mei.data.model.supportsNeteaseSongActions
 import com.ljyh.mei.data.model.MediaMetadata
+import com.ljyh.mei.source.api.TrackRefCodec
 import io.github.neoruaa.glasmio.core.LocalGlassColors
 import io.github.neoruaa.glasmio.core.LocalGroupedListBackgroundAlpha
 import com.ljyh.mei.ui.component.item.Track
@@ -66,6 +67,7 @@ fun PlaylistTrackList(
     menuAnchorState: TrackMenuAnchorState? = null,
 ) {
 
+    val downloads = rememberPlaylistDownloads()
     val playlistTrackTableHeader by rememberPreference(PlaylistTrackTableHeaderKey,  false)
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -89,6 +91,7 @@ fun PlaylistTrackList(
             if (flatDetailStyle) {
                 playlistTrackItems(
                     pagingItems = pagingItems, staticTracks = staticTracks,
+                    downloads = downloads,
                     isTablet = false, showTableHeader = false,
                     onTrackClick = onTrackClick, onMoreClick = onMoreClick,
                     emptyMessage = emptyMessage, flatDetailStyle = true,
@@ -108,6 +111,7 @@ fun PlaylistTrackList(
                     if (track != null) {
                         if (flatDetailStyle) DetailTrackRow(
                             track = track,
+                            isDownloaded = !track.isLocal && TrackRefCodec.storageKey(track.trackRef) in downloads,
                             trackNumber = index + 1,
                             showArtwork = true,
                             isCurrentTrack = false,
@@ -119,6 +123,7 @@ fun PlaylistTrackList(
                             menuAnchorState = menuAnchorState,
                         ) else Track(
                             track = track,
+                            isDownloaded = !track.isLocal && TrackRefCodec.storageKey(track.trackRef) in downloads,
                             index = index,
                             isTablet = isTablet,
                             onClick = { onTrackClick(track, index) },
@@ -183,6 +188,7 @@ fun PlaylistTrackList(
                 itemsIndexed(staticTracks, key = { index, item -> "$index:${item.mediaId}" }) { index, track ->
                     if (flatDetailStyle) DetailTrackRow(
                         track = track,
+                        isDownloaded = !track.isLocal && TrackRefCodec.storageKey(track.trackRef) in downloads,
                         trackNumber = index + 1,
                         showArtwork = true,
                         isCurrentTrack = false,
@@ -194,6 +200,7 @@ fun PlaylistTrackList(
                         menuAnchorState = menuAnchorState,
                     ) else Track(
                         track = track,
+                        isDownloaded = !track.isLocal && TrackRefCodec.storageKey(track.trackRef) in downloads,
                         index = index,
                         isTablet = isTablet,
                         onClick = { onTrackClick(track, index) },
@@ -222,6 +229,7 @@ fun LazyListScope.playlistTrackItems(
     emptyMessage: String? = null,
     selectionMode: Boolean = false,
     selectedTrackIds: Set<String> = emptySet(),
+    downloads: Set<String> = emptySet(),
     flatDetailStyle: Boolean = false,
     showArtwork: Boolean = true,
     showDuration: Boolean = false,
@@ -267,6 +275,7 @@ fun LazyListScope.playlistTrackItems(
                     if (flatDetailStyle) {
                         DetailTrackRow(
                             track = track,
+                            isDownloaded = !track.isLocal && TrackRefCodec.storageKey(track.trackRef) in downloads,
                             trackNumber = trackNumber?.invoke(track, index) ?: trackNumbers[track.id] ?: index + 1,
                             showArtwork = showArtwork,
                             showDuration = showDuration,
@@ -281,6 +290,7 @@ fun LazyListScope.playlistTrackItems(
                     } else {
                         Track(
                             track = track,
+                            isDownloaded = !track.isLocal && TrackRefCodec.storageKey(track.trackRef) in downloads,
                             index = index,
                             isTablet = isTablet,
                             showPressIndication = true,
@@ -341,6 +351,7 @@ fun LazyListScope.playlistTrackItems(
                 if (flatDetailStyle) {
                     DetailTrackRow(
                         track = track,
+                        isDownloaded = !track.isLocal && TrackRefCodec.storageKey(track.trackRef) in downloads,
                         trackNumber = trackNumber?.invoke(track, index) ?: trackNumbers[track.id] ?: index + 1,
                         showArtwork = showArtwork,
                         showDuration = showDuration,
@@ -355,6 +366,7 @@ fun LazyListScope.playlistTrackItems(
                 } else {
                     Track(
                         track = track,
+                        isDownloaded = !track.isLocal && TrackRefCodec.storageKey(track.trackRef) in downloads,
                         index = index,
                         isTablet = isTablet,
                         showPressIndication = true,

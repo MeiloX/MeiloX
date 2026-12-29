@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import com.ljyh.mei.ui.component.copyNameActions
 import com.ljyh.mei.ui.component.item.AlternateVersionBadge
 import com.ljyh.mei.ui.component.item.MediaRowName
+import com.ljyh.mei.ui.component.item.TrackTitleRow
 import com.ljyh.mei.ui.component.item.PortraitMediaRow
 import com.ljyh.mei.ui.component.item.TrackMenuTrigger
 import com.ljyh.mei.ui.component.item.trackAlternateVersionAction
@@ -82,6 +83,7 @@ internal fun DetailTrackRow(
     onMoreClick: ((Rect) -> Unit)?,
     showDuration: Boolean = false,
     menuAnchorState: TrackMenuAnchorState? = null,
+    isDownloaded: Boolean = false,
 ) {
     val colors = LocalGlassColors.current
     val compactRows = rememberDeviceInfo().usesWideLayout
@@ -103,6 +105,7 @@ internal fun DetailTrackRow(
             trackRef = track.trackRef,
             copyNamesOnLongPress = true,
             hasAlternateVersion = track.hasAlternateVersion,
+            isDownloaded = isDownloaded,
         )
         return
     }
@@ -198,17 +201,19 @@ internal fun DetailTrackRow(
                 modifier = Modifier.weight(1f).detailInkBlend(),
                 verticalArrangement = Arrangement.Center,
             ) {
-                MediaRowName(
-                    text = track.title,
-                    color = if (highlightTitle) colors.accent else colors.content,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = if (compactRows) 16.sp else 15.sp,
-                        lineHeight = if (compactRows) 22.sp else 20.sp,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                    copyAction = R.string.track_action_copy_name.takeIf { copyNamesOnLongPress },
-                    maxLines = if (showArtwork) 1 else 2,
-                )
+                TrackTitleRow(isDownloaded) {
+                    MediaRowName(
+                        text = track.title,
+                        color = if (highlightTitle) colors.accent else colors.content,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = if (compactRows) 16.sp else 15.sp,
+                            lineHeight = if (compactRows) 22.sp else 20.sp,
+                            fontWeight = FontWeight.Normal,
+                        ),
+                        copyAction = R.string.track_action_copy_name.takeIf { copyNamesOnLongPress },
+                        maxLines = if (showArtwork) 1 else 2,
+                    )
+                }
                 if (showArtwork || alternateVersionAction != null) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),

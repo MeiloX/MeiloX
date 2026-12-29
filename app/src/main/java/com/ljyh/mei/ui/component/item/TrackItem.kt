@@ -61,6 +61,7 @@ fun Track(
     detailInkBlend: Boolean = false,
     showPressIndication: Boolean = false,
     menuAnchorState: TrackMenuAnchorState? = null,
+    isDownloaded: Boolean = false,
 ) {
     val indication = if (showPressIndication) LocalIndication.current else trackRowPressIndication()
     val artist = track.artists.joinToString(" / ") { it.name }
@@ -125,15 +126,17 @@ fun Track(
                 modifier = Modifier.padding(start = 16.dp).fillMaxWidth().trackDetailInkBlend(detailInkBlend),
                 verticalArrangement = Arrangement.Center
             ) {
-                MediaRowName(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = if (isTablet) 15.sp else 16.sp
-                    ),
-                    color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    copyAction = R.string.track_action_copy_name.takeIf { copyNamesOnLongPress },
-                )
+                TrackTitleRow(isDownloaded) {
+                    MediaRowName(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = if (isTablet) 15.sp else 16.sp
+                        ),
+                        color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        copyAction = R.string.track_action_copy_name.takeIf { copyNamesOnLongPress },
+                    )
+                }
 
                 val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
                 AlternateVersionSubtitle(
@@ -202,6 +205,23 @@ fun Track(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun TrackTitleRow(isDownloaded: Boolean, title: @Composable () -> Unit) {
+    if (!isDownloaded) {
+        title()
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        SfIcon(
+            "arrow.down.circle.fill",
+            contentDescription = androidx.compose.ui.res.stringResource(R.string.local_library_downloaded),
+            tint = LocalGlassColors.current.secondaryContent,
+            size = 13.dp,
+        )
+        title()
     }
 }
 

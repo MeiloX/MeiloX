@@ -66,6 +66,7 @@ import com.ljyh.mei.ui.navigation.rememberMeiloXDetailTitleProgress
 import com.ljyh.mei.ui.screen.playlist.component.PlaylistHeader
 import com.ljyh.mei.ui.screen.playlist.component.TrackItemShimmer
 import com.ljyh.mei.ui.screen.playlist.component.playlistTrackItems
+import com.ljyh.mei.ui.screen.playlist.component.rememberPlaylistDownloads
 import com.ljyh.mei.utils.rememberEnumPreference
 import com.ljyh.mei.utils.rememberPreference
 import io.github.neoruaa.glasmio.core.IosTypography
@@ -163,6 +164,7 @@ fun SongListDetailScreen(
     trackMenuAnchorState: TrackMenuAnchorState? = null,
 ) {
     val playerConnection = LocalPlayerConnection.current
+    val downloads = rememberPlaylistDownloads()
     val currentTrackId = playerConnection?.mediaMetadata?.collectAsState()?.value?.mediaId
     val isPlaying = playerConnection?.isPlaying?.collectAsState()?.value == true
     var detailMenuOpen by remember { mutableStateOf(false) }
@@ -326,6 +328,7 @@ fun SongListDetailScreen(
                     playlistTrackItems(
                         pagingItems = pagingItems,
                         staticTracks = uiData.tracks,
+                        downloads = downloads,
                         isTablet = device.usesTabletLayout,
                         showTableHeader = playlistTrackTableHeader,
                         onTrackClick = onTrackClick,

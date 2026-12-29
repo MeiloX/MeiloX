@@ -223,6 +223,7 @@ internal fun PortraitMediaRow(
     trackRef: TrackRef? = null,
     copyNamesOnLongPress: Boolean = false,
     hasAlternateVersion: Boolean = false,
+    isDownloaded: Boolean = false,
     prioritizeDetail: Boolean = false,
     artworkShape: Shape = PortraitSongCoverShape,
     artworkSize: Dp = songListCoverSize(false),
@@ -256,14 +257,16 @@ internal fun PortraitMediaRow(
                 ) {
                     artwork(Modifier.size(artworkSize).clip(artworkShape))
                     Column(Modifier.weight(1f)) {
-                        MediaRowName(
-                            text = title,
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal,
-                            ),
-                            color = if (isCurrentTrack) colors.accent else colors.content,
-                            copyAction = R.string.track_action_copy_name.takeIf { copyNamesOnLongPress },
-                        )
+                        TrackTitleRow(isDownloaded) {
+                            MediaRowName(
+                                text = title,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Normal,
+                                ),
+                                color = if (isCurrentTrack) colors.accent else colors.content,
+                                copyAction = R.string.track_action_copy_name.takeIf { copyNamesOnLongPress },
+                            )
+                        }
                         val subtitle = if (detail.isBlank() && suffix.isNullOrBlank()) {
                             artist
                         } else {

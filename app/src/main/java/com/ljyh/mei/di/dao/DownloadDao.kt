@@ -43,6 +43,12 @@ interface DownloadDao {
     )
     fun getPlayableSongs(): Flow<List<Song>>
 
+    @Query("""
+        SELECT id FROM song
+        WHERE sourceType = 'DOWNLOAD' AND path IS NOT NULL AND path != ''
+    """)
+    fun downloadedSongIds(): Flow<List<String>>
+
     @Query("SELECT COUNT(*) FROM download_task WHERE status = 'DOWNLOADING' OR status = 'PENDING'")
     fun activeCount(): Flow<Int>
 
