@@ -112,6 +112,7 @@ import com.ljyh.mei.R
 import com.ljyh.mei.source.api.SourceErrorCode
 import com.ljyh.mei.source.api.SourceException
 import com.ljyh.mei.source.shared.OnlineSessionKind
+import com.ljyh.mei.source.shared.SourceLoginCaptchaRequiredException
 import com.ljyh.mei.source.shared.SourceLoginRejectedException
 import com.ljyh.mei.source.shared.SourcePhoneReuseChallenge
 import com.ljyh.mei.source.shared.SourcePhoneReuseConfirmationRequiredException
@@ -458,6 +459,7 @@ internal fun NeteaseMobileLoginSheet(
     var isSendingCode by remember { mutableStateOf(false) }
     var phoneReuseChallenge by remember { mutableStateOf<SourcePhoneReuseChallenge?>(null) }
     var isConfirmingReuse by remember { mutableStateOf(false) }
+    var showCaptchaPolicyDialog by rememberSaveable { mutableStateOf(false) }
     var reuseConfirmed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -625,9 +627,34 @@ internal fun NeteaseMobileLoginSheet(
                     errorMessage = null
                     return@onFailure
                 }
+                // A password login the service holds back for verification continues as a verification code login.
+                if (error is SourceLoginCaptchaRequiredException && loginMethod == NeteaseMobileLoginMethod.Password) {
+                    errorMessage = null
+                    showCaptchaPolicyDialog = true
+                    return@onFailure
+                }
                 errorMessage = resolveErrorMessage(error, isSmsRequest = false)
             }
         }
+    }
+
+    if (showCaptchaPolicyDialog) {
+        GlasmioAlertDialog(
+            visible = true,
+            onDismissRequest = { showCaptchaPolicyDialog = false },
+            title = stringResource(R.string.netease_mobile_login_captcha_policy_title),
+            message = stringResource(R.string.netease_mobile_login_captcha_policy_message),
+            buttons = listOf(
+                GlasmioAlertButtonSpec(stringResource(R.string.cancel), role = GlasmioAlertButtonRole.Cancel, onClick = { showCaptchaPolicyDialog = false }),
+                GlasmioAlertButtonSpec(stringResource(R.string.netease_mobile_login_captcha_policy_action), onClick = {
+                    showCaptchaPolicyDialog = false
+                    loginMethod = NeteaseMobileLoginMethod.Sms
+                    password = ""
+                    smsCode = ""
+                    errorMessage = null
+                }),
+            ),
+        )
     }
 
     val activeReuse = phoneReuseChallenge

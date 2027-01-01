@@ -234,9 +234,6 @@ class NetEaseScriptInstrumentedTest {
         assertArrayEquals(body, Zstd.decompress(Zstd.compress(body), body.size))
         val first = NeteaseOfficialDeviceId.create(context, "0123456789abcdef")
         assertEquals(first.encoded, NeteaseOfficialDeviceId.create(context, "0123456789abcdef").encoded)
-        assertEquals(16, first.localIdLength)
-        val nativeId = com.netease.`is`.deviceid.NEDeviceID.getLocalID(OfficialNeteaseSecurityContext(context)).orEmpty().trim()
-        assertEquals(nativeId.length < 16, first.usedLocalIdFallback)
         suspend fun solve(algorithm: String, args: JSONObject) = NeteaseUrsPuzzle.solve(JSONObject().put("compQues", JSONArray().put(
             JSONObject().put("hashFunc", algorithm).put("sid", "fixture").put("minTime", 0).put("maxTime", 1000).put("args", args))))
         val sequential = solve("SEQ_HASHCASH", JSONObject().put("puzzle", "fixture").put("target", "f".repeat(64)))

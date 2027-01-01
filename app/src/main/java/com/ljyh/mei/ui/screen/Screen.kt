@@ -33,6 +33,7 @@ sealed class Screen(val route:String) {
     data object AppearanceSettings:Screen("setting/appearance")
     data object GeneralSettings:Screen("setting/general")
     data object LocalMcpSettings:Screen("setting/general/local-mcp")
+    data object NeteaseDeviceProfile:Screen("setting/general/netease-device")
     data object LyricsSettings:Screen("setting/lyrics")
     data object LyricSourceRulesSettings:Screen("setting/lyrics/source-rules")
     data object PlaySettings:Screen("setting/play")

@@ -143,7 +143,6 @@ android {
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
-                "netease-sdk-rules.pro"
             )
         }
     }
@@ -233,6 +232,7 @@ dependencies {
     // Android needs the AAR's JNI libraries; the default artifact is a desktop JVM JAR.
     implementation(variantOf(libs.zstd.jni) { artifactType("aar") })
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
     testRuntimeOnly(libs.zstd.jni)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)

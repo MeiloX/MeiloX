@@ -73,9 +73,7 @@ internal object NeteaseUrsCodecSdk {
         private val uniqueId = File(directory, "installation-id").let { file ->
             if (file.isFile) file.readText() else UUID.randomUUID().toString().replace("-", "").also(file::writeText)
         }
-        private val certificate = context.assets.open("netease_official_signing_certificate.der").use { it.readBytes() }
-        private val sdkContext = NeteaseUrsApplicationContext(privateContext, certificate)
-        val crypto = NeteaseUrsCrypto(sdkContext, NeteaseUrsSdkProfile.APP_SIGN)
+        val crypto = NeteaseUrsCrypto()
         private val defaultUserAgent by lazy {
             runCatching { WebSettings.getDefaultUserAgent(context) }
                 .getOrNull().orEmpty().ifBlank { System.getProperty("http.agent").orEmpty() }
@@ -84,7 +82,11 @@ internal object NeteaseUrsCodecSdk {
         fun common(parameters: JSONObject) {
             parameters.put("packageSign", crypto.packageSignature)
                 .put("appVersion", NeteaseAndroidClientProfile.APP_VERSION)
-                .put("systemVersion", Build.VERSION.SDK_INT).put("model", Build.MODEL)
+                .let { common ->
+                    // The system and model as the user chose to present them.
+                    val facts = NeteaseDeviceFacts.of(privateContext)
+                    common.put("systemVersion", facts.osSdk).put("model", facts.model)
+                }
                 .put("uniqueId", uniqueId).put("aId", "private").put("carrier", "private")
                 .put("network", "private").put("resolution", "private").put("emulator", 0)
                 .put("wmf", 0).put("ydUniqueId", "")

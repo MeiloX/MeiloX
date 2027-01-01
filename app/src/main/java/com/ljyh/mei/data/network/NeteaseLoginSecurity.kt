@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.test.mock.MockPackageManager
 import android.util.Base64
+import java.security.SecureRandom
 import android.util.Log
 import android.util.Pair
 import androidx.datastore.core.DataStore
@@ -24,14 +25,12 @@ import com.ljyh.mei.constants.NeteaseNmcidKey
 import com.ljyh.mei.constants.NeteaseNmdiFinalKey
 import com.ljyh.mei.constants.NeteaseNmdiKey
 import com.ljyh.mei.constants.NeteaseNmtidKey
-import com.netease.cloudmusic.crypto.caesarson.CaesarsonCryptor
-import java.lang.reflect.InvocationTargetException
-import java.lang.reflect.Method
-import java.lang.reflect.Proxy
+import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.Proxy
+import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -55,6 +54,7 @@ class NeteaseLoginSecurity internal constructor(
     private val sourceStore: DataStore<Preferences>,
     private val networkAllowed: () -> Boolean = { true },
 ) {
+    /** The app wearing the official identity, for the parts of the vendor code that insist on it. */
     private val sdkContext: Context by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         OfficialNeteaseSecurityContext(context)
     }
@@ -68,24 +68,22 @@ class NeteaseLoginSecurity internal constructor(
     private val serverTrackId = AtomicReference("")
     private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    @Volatile
-    private var initializedWatchManSdk: WatchManSdk? = null
 
-    private val securityClassLoader: ClassLoader by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        loadSecurityClassLoader()
+    private val deviceFingerprint by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        NeteaseDeviceFingerprint(FingerprintTransport())
     }
 
-    private val deviceSdk: DeviceSdk by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        loadDeviceSdk()
-    }
-
-    private val watchManSdk: WatchManSdk by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        loadWatchManSdk().also { initializedWatchManSdk = it }
+    private val watchMan: NeteaseWatchMan by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        NeteaseWatchMan(
+            context = sdkContext,
+            transport = WatchManTransport(),
+            collector = NeteaseWatchManCollector(sdkContext, OFFICIAL_CHANNEL),
+        )
     }
 
     suspend fun freshCheckToken(): String = withContext(Dispatchers.IO) {
         val checkpoint = watchManNetworkSnapshot()
-        val token = watchManSdk.getToken()
+        val token = watchManToken()
         awaitWatchManNetworkIdle(checkpoint)
         token
     }
@@ -98,8 +96,7 @@ class NeteaseLoginSecurity internal constructor(
         restoreServerTrackId()
         val ydDeviceToken = ydDeviceToken()
         val checkpoint = watchManNetworkSnapshot()
-        val sdk = watchManSdk
-        val checkToken = sdk.getToken()
+        val checkToken = watchManToken()
         awaitWatchManNetworkIdle(checkpoint)
         val watchManDeviceId = awaitWatchManDeviceId()
         securityCookies()
@@ -113,7 +110,7 @@ class NeteaseLoginSecurity internal constructor(
 
     suspend fun ydDeviceToken(): String = withContext(Dispatchers.IO) {
         cachedYdDeviceToken?.takeIf(String::isNotBlank) ?: synchronized(this@NeteaseLoginSecurity) {
-            cachedYdDeviceToken?.takeIf(String::isNotBlank) ?: deviceSdk.getToken().also {
+            cachedYdDeviceToken?.takeIf(String::isNotBlank) ?: deviceFingerprint.register(DEVICE_PRODUCT_ID, NeteaseDeviceCollector(sdkContext)).also {
                 cachedYdDeviceToken = it
             }
         }
@@ -156,7 +153,7 @@ class NeteaseLoginSecurity internal constructor(
 
     internal fun updateServerTrackId(trackId: String, persist: Boolean) {
         if (trackId.isBlank() || serverTrackId.getAndSet(trackId) == trackId) return
-        initializedWatchManSdk?.setCustomTrackId(trackId)
+        watchMan.setServerTrackId(trackId)
         Log.i(TAG, "Security track ID updated length=${trackId.length}")
         if (persist) {
             persistenceScope.launch {
@@ -169,10 +166,10 @@ class NeteaseLoginSecurity internal constructor(
 
     private suspend fun awaitWatchManDeviceId(): String {
         val deviceId = withTimeoutOrNull(WATCHMAN_NETWORK_TIMEOUT_MS) {
-            var current = watchManSdk.getDeviceId()
+            var current = watchMan.deviceId
             while (current.isBlank()) {
                 delay(WATCHMAN_NETWORK_POLL_INTERVAL_MS)
-                current = watchManSdk.getDeviceId()
+                current = watchMan.deviceId
             }
             current
         }
@@ -215,155 +212,52 @@ class NeteaseLoginSecurity internal constructor(
         failed = watchManNetworkFailed.get(),
     )
 
-    private fun createNmcid(): String = buildString {
-        repeat(NMCID_RANDOM_LENGTH) { append(('a'..'z').random()) }
-        append('.')
-        append(System.currentTimeMillis())
-        append(".01.4")
-    }
+    /** Sixteen random bytes in Base64, the form the NMCID cookie carries when the login is accepted. */
+    private fun createNmcid(): String = Base64.encodeToString(ByteArray(NMCID_RANDOM_LENGTH).also(SecureRandom()::nextBytes), Base64.NO_WRAP)
 
     private fun createNmdi(watchManDeviceId: String): String {
         val deviceInfo = org.json.JSONObject().apply {
             watchManDeviceId.takeIf(String::isNotBlank)?.let { put("ydid", it) }
         }.toString()
-        CaesarsonCryptor.initWithConfig(CAESARSON_CONFIG)
         return URLEncoder.encode(
-            CaesarsonCryptor.encrypt(deviceInfo),
+            NeteaseCaesarson.encrypt(deviceInfo),
             Charsets.UTF_8.name(),
         )
     }
 
-    private fun loadSecurityClassLoader(): ClassLoader {
-        return getOrCreateSecurityClassLoader(context)
-    }
-
-    private fun loadDeviceSdk(): DeviceSdk = try {
-        val deviceClass = Class.forName(DEVICE_CLASS_NAME, true, securityClassLoader)
-        val device = deviceClass.getMethod("get").invoke(null)
-            ?: error("NetEase device SDK instance is unavailable")
-        val initCode = invoke(
-            deviceClass.getMethod("init", Context::class.java),
-            device,
-            sdkContext,
-        ) as? Int
-            ?: error("NetEase device SDK returned an invalid initialization result")
-        check(initCode == SDK_SUCCESS) { "NetEase device SDK initialization failed ($initCode)" }
-        Log.i(TAG, "Device SDK initialized code=$initCode")
-        DeviceSdk(
-            instance = device,
-            getTokenMethod = deviceClass.getMethod("getToken", String::class.java),
-        )
-    } catch (error: LinkageError) {
-        Log.e(TAG, "Device SDK could not load", error)
-        throw NeteaseLoginSecurityException("NetEase device security runtime is unavailable", error)
-    } catch (error: Exception) {
-        Log.e(TAG, "Device SDK initialization failed", error)
-        throw NeteaseLoginSecurityException("NetEase device security initialization failed", error)
-    }
-
-    private fun loadWatchManSdk(): WatchManSdk = try {
-        val watchManClass = Class.forName(WATCHMAN_CLASS_NAME, true, securityClassLoader)
-        val confClass = Class.forName(WATCHMAN_CONF_CLASS_NAME, true, securityClassLoader)
-        val initCallbackClass = Class.forName(INIT_CALLBACK_CLASS_NAME, true, securityClassLoader)
-        val tokenCallbackClass = Class.forName(TOKEN_CALLBACK_CLASS_NAME, true, securityClassLoader)
-        val netClientClass = Class.forName(NET_CLIENT_CLASS_NAME, true, securityClassLoader)
-        val conf = confClass.getConstructor().newInstance()
-
-        invoke(confClass.getMethod("setCollectApk", java.lang.Boolean.TYPE), conf, false)
-        invoke(confClass.getMethod("setCollectSensor", java.lang.Boolean.TYPE), conf, false)
-        invoke(confClass.getMethod("setChannel", String::class.java), conf, OFFICIAL_CHANNEL)
-        invoke(
-            confClass.getMethod("setCustomTrackId", String::class.java),
-            conf,
-            serverTrackId.get(),
-        )
-        invoke(confClass.getMethod("setOnCoroutines", java.lang.Boolean.TYPE), conf, true)
-        invoke(
-            confClass.getMethod("setAbstractNetClient", netClientClass),
-            conf,
-            createWatchManNetClient(netClientClass),
-        )
-
-        val initCode = AtomicInteger(Int.MIN_VALUE)
-        val initMessage = AtomicReference("")
-        val initLatch = CountDownLatch(1)
-        val initCallback = Proxy.newProxyInstance(
-            securityClassLoader,
-            arrayOf(initCallbackClass),
-        ) { proxy, method, args ->
-            when (method.name) {
-                "onResult" -> {
-                    initCode.set(args?.getOrNull(0) as? Int ?: Int.MIN_VALUE)
-                    initMessage.set(args?.getOrNull(1) as? String ?: "")
-                    initLatch.countDown()
-                    null
+    private inner class FingerprintTransport : NeteaseDeviceFingerprint.Transport {
+        override fun upload(body: ByteArray): String {
+            val connection = URL(FINGERPRINT_UPLOAD_URL).openConnection(Proxy.NO_PROXY) as HttpURLConnection
+            return try {
+                connection.requestMethod = "POST"
+                connection.setRequestProperty("Content-Type", "application/octet-stream")
+                connection.doOutput = true
+                connection.connectTimeout = FINGERPRINT_UPLOAD_TIMEOUT_MS
+                connection.readTimeout = FINGERPRINT_UPLOAD_TIMEOUT_MS
+                connection.setFixedLengthStreamingMode(body.size)
+                connection.outputStream.use { it.write(body) }
+                if (connection.responseCode != SDK_SUCCESS) {
+                    ""
+                } else {
+                    connection.inputStream.bufferedReader().use { it.readText() }
                 }
-
-                else -> invokeProxyObjectMethod(proxy, method, args)
+            } catch (error: Exception) {
+                ""
+            } finally {
+                connection.disconnect()
             }
         }
-        invoke(
-            watchManClass.getMethod(
-                "init",
-                Context::class.java,
-                String::class.java,
-                confClass,
-                initCallbackClass,
-            ),
-            null,
-            sdkContext,
-            WATCHMAN_PRODUCT_ID,
-            conf,
-            initCallback,
-        )
-        check(initLatch.await(SDK_CALLBACK_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            "NetEase WatchMan initialization timed out"
-        }
-        check(initCode.get() == SDK_SUCCESS) {
-            "NetEase WatchMan initialization failed (${initCode.get()}): ${initMessage.get()}"
-        }
-        Log.i(TAG, "WatchMan initialized code=${initCode.get()}")
-        WatchManSdk(
-            getTokenMethod = watchManClass.getMethod(
-                "getToken",
-                Integer.TYPE,
-                tokenCallbackClass,
-            ),
-            tokenCallbackClass = tokenCallbackClass,
-            classLoader = securityClassLoader,
-            getDeviceIdMethod = watchManClass.getMethod("getDeviceId"),
-            setCustomTrackIdMethod = watchManClass.getMethod(
-                "setCustomTrackId",
-                String::class.java,
-            ),
-        )
-    } catch (error: LinkageError) {
-        Log.e(TAG, "WatchMan SDK could not load", error)
-        throw NeteaseLoginSecurityException("NetEase WatchMan security runtime is unavailable", error)
-    } catch (error: Exception) {
-        Log.e(TAG, "WatchMan SDK initialization failed", error)
-        throw NeteaseLoginSecurityException("NetEase WatchMan security initialization failed", error)
     }
 
-    private fun createWatchManNetClient(netClientClass: Class<*>): Any = Proxy.newProxyInstance(
-        securityClassLoader,
-        arrayOf(netClientClass),
-    ) { proxy, method, args ->
-        when (method.name) {
-            "sendGet" -> executeWatchManRequest(
-                url = args?.getOrNull(0) as? String,
-                content = null,
-                timeoutMs = args?.getOrNull(1) as? Int ?: DEFAULT_NETWORK_TIMEOUT_MS,
-            )
+    private fun watchManToken(): String = watchMan.token(WATCHMAN_TOKEN_TIMEOUT, WATCHMAN_PRODUCT_ID, serverTrackId.get()).also {
+        Log.i(TAG, "Generated checkToken length=${it.length}")
+    }
 
-            "sendPost" -> executeWatchManRequest(
-                url = args?.getOrNull(0) as? String,
-                content = args?.getOrNull(1) as? String ?: "",
-                timeoutMs = args?.getOrNull(2) as? Int ?: DEFAULT_NETWORK_TIMEOUT_MS,
-            )
+    private inner class WatchManTransport : NeteaseWatchMan.Transport {
+        override fun get(url: String, timeoutMs: Int): Pair<Int, String> = executeWatchManRequest(url, null, timeoutMs)
 
-            else -> invokeProxyObjectMethod(proxy, method, args)
-        }
+        override fun post(url: String, body: String, timeoutMs: Int): Pair<Int, String> =
+            executeWatchManRequest(url, body, timeoutMs)
     }
 
     private fun executeWatchManRequest(
@@ -423,79 +317,6 @@ class NeteaseLoginSecurity internal constructor(
         }
     }
 
-    private data class DeviceSdk(
-        val instance: Any,
-        val getTokenMethod: Method,
-    ) {
-        fun getToken(): String = try {
-            val result = invoke(getTokenMethod, instance, DEVICE_PRODUCT_ID)
-                ?: error("NetEase device SDK returned no token result")
-            val resultClass = result.javaClass
-            val code = resultClass.getMethod("getCode").invoke(result) as Int
-            val token = resultClass.getMethod("getToken").invoke(result) as? String
-            check(code == SDK_SUCCESS || code == SDK_OFFLINE_SUCCESS) {
-                "NetEase device token request failed ($code)"
-            }
-            check(!token.isNullOrBlank()) { "NetEase device token is empty" }
-            Log.i(TAG, "Generated ydDeviceToken code=$code length=${token.length}")
-            token
-        } catch (error: LinkageError) {
-            Log.e(TAG, "Device token generation failed", error)
-            throw NeteaseLoginSecurityException("NetEase device security runtime is unavailable", error)
-        }
-    }
-
-    private data class WatchManSdk(
-        val getTokenMethod: Method,
-        val tokenCallbackClass: Class<*>,
-        val classLoader: ClassLoader,
-        val getDeviceIdMethod: Method,
-        val setCustomTrackIdMethod: Method,
-    ) {
-        fun getDeviceId(): String = (invoke(getDeviceIdMethod, null) as? String).orEmpty()
-
-        fun setCustomTrackId(trackId: String) {
-            invoke(setCustomTrackIdMethod, null, trackId)
-        }
-
-        fun getToken(): String = try {
-            val code = AtomicInteger(Int.MIN_VALUE)
-            val message = AtomicReference("")
-            val token = AtomicReference("")
-            val latch = CountDownLatch(1)
-            val callback = Proxy.newProxyInstance(
-                classLoader,
-                arrayOf(tokenCallbackClass),
-            ) { proxy, method, args ->
-                when (method.name) {
-                    "onResult" -> {
-                        code.set(args?.getOrNull(0) as? Int ?: Int.MIN_VALUE)
-                        message.set(args?.getOrNull(1) as? String ?: "")
-                        token.set(args?.getOrNull(2) as? String ?: "")
-                        latch.countDown()
-                        null
-                    }
-
-                    else -> invokeProxyObjectMethod(proxy, method, args)
-                }
-            }
-            invoke(getTokenMethod, null, WATCHMAN_TOKEN_TIMEOUT, callback)
-            check(latch.await(SDK_CALLBACK_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                "NetEase WatchMan token request timed out"
-            }
-            check(code.get() == SDK_SUCCESS) {
-                "NetEase WatchMan token request failed (${code.get()}): ${message.get()}"
-            }
-            token.get().also {
-                check(it.isNotBlank()) { "NetEase WatchMan token is empty" }
-                Log.i(TAG, "Generated checkToken code=${code.get()} length=${it.length}")
-            }
-        } catch (error: LinkageError) {
-            Log.e(TAG, "WatchMan token generation failed", error)
-            throw NeteaseLoginSecurityException("NetEase WatchMan security runtime is unavailable", error)
-        }
-    }
-
     private data class WatchManNetworkSnapshot(
         val started: Int,
         val completed: Int,
@@ -503,15 +324,9 @@ class NeteaseLoginSecurity internal constructor(
     )
 
     internal companion object {
-        internal fun getOrCreateSecurityClassLoader(context: Context): ClassLoader = context.classLoader
-
         const val TAG = "PcQrLogin"
-        const val DEVICE_CLASS_NAME = "com.netease.mobsec.xs.NEDevice"
-        const val WATCHMAN_CLASS_NAME = "com.netease.mobsec.WatchMan"
-        const val WATCHMAN_CONF_CLASS_NAME = "com.netease.mobsec.WatchManConf"
-        const val INIT_CALLBACK_CLASS_NAME = "com.netease.mobsec.InitCallback"
-        const val TOKEN_CALLBACK_CLASS_NAME = "com.netease.mobsec.GetTokenCallback"
-        const val NET_CLIENT_CLASS_NAME = "com.netease.mobsec.AbstractNetClient"
+        const val FINGERPRINT_UPLOAD_URL = "https://fp-upload.dun.163.com/v1/ad/d"
+        const val FINGERPRINT_UPLOAD_TIMEOUT_MS = 5_000
         const val DEVICE_PRODUCT_ID = "946be734f7a741f5b1f36970b3075c7f"
         const val WATCHMAN_PRODUCT_ID = "YD00000558929251"
         const val OFFICIAL_CHANNEL = NeteaseAndroidClientProfile.CHANNEL
@@ -529,25 +344,10 @@ class NeteaseLoginSecurity internal constructor(
         const val WATCHMAN_NETWORK_TIMEOUT_MS = 20_000L
         const val WATCHMAN_NETWORK_POLL_INTERVAL_MS = 20L
         const val WATCHMAN_NETWORK_QUIET_MS = 1_000L
-        const val NMCID_RANDOM_LENGTH = 6
-        const val CAESARSON_CONFIG = "CeLwrg=="
-        const val DEFAULT_NETWORK_TIMEOUT_MS = 10_000
+        const val NMCID_RANDOM_LENGTH = 16
+            const val DEFAULT_NETWORK_TIMEOUT_MS = 10_000
         const val SDK_CALLBACK_TIMEOUT_SECONDS = 20L
         val FORM_MEDIA_TYPE = "application/x-www-form-urlencoded".toMediaType()
-
-        fun invoke(method: Method, receiver: Any?, vararg args: Any): Any? = try {
-            method.invoke(receiver, *args)
-        } catch (error: InvocationTargetException) {
-            throw error.targetException
-        }
-
-        fun invokeProxyObjectMethod(proxy: Any, method: Method, args: Array<out Any?>?): Any? =
-            when (method.name) {
-                "toString" -> "${proxy.javaClass.interfaces.firstOrNull()?.simpleName}Proxy"
-                "hashCode" -> System.identityHashCode(proxy)
-                "equals" -> proxy === args?.firstOrNull()
-                else -> throw UnsupportedOperationException("Unsupported SDK callback: ${method.name}")
-            }
     }
 }
 

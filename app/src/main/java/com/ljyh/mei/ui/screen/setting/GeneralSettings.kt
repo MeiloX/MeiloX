@@ -90,6 +90,11 @@ fun GeneralSettings() {
                     systemName = "server.rack",
                     onClick = { Screen.LocalMcpSettings.navigate(navController) },
                 )
+                GlasmioListRow(
+                    title = stringResource(R.string.netease_device_profile_title),
+                    systemName = "shield.lefthalf.filled",
+                    onClick = { Screen.NeteaseDeviceProfile.navigate(navController) },
+                )
             }
         }
         item {

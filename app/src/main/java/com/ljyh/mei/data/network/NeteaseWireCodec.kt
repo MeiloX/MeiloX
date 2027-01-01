@@ -1,6 +1,7 @@
 package com.ljyh.mei.data.network
 
 import com.google.gson.JsonParser
+import timber.log.Timber
 import com.ljyh.mei.source.api.SourceErrorCode
 import com.ljyh.mei.source.api.SourceException
 import com.ljyh.mei.source.api.SourceResponseSizeException
@@ -29,6 +30,7 @@ internal object NeteaseWireCodec {
         val mode = mode(arguments)
         return Interceptor { chain ->
             val request = encodeRequest(chain.request(), arguments)
+            if (request.url.host.endsWith("music.163.com")) logShape(request, traceShape ?: "{}")
             val response = chain.proceed(request)
             val body = response.body
             if (body == null) response else {
@@ -54,6 +56,7 @@ internal object NeteaseWireCodec {
         body.writeTo(buffer)
         if (buffer.size > MAX_REQUEST_BYTES) invalid()
         val serialized = buffer.readUtf8()
+        traceShape = serialized
         val value = runCatching { JsonParser.parseString(serialized) }.getOrElse { invalid() }
         if (!value.isJsonObject) invalid()
         val form = FormBody.Builder()
@@ -87,6 +90,21 @@ internal object NeteaseWireCodec {
         val encoded = form.build()
         if (encoded.contentLength() > MAX_REQUEST_BYTES) invalid()
         return request.newBuilder().post(encoded).header("Content-Type", encoded.contentType().toString()).build()
+    }
+
+    /** The serialized payload of the request being encoded, for the names-only shape trace. */
+    private var traceShape: String? = null
+
+    /** Logs the shape of a Music request: names and value lengths only, never a value. */
+    private fun logShape(request: Request, serialized: String) {
+        val cookieNames = request.header("Cookie").orEmpty().split(";").map { it.trim().substringBefore('=') }.filter(String::isNotBlank).distinct().sorted()
+        val payload = runCatching { JsonParser.parseString(serialized).asJsonObject }.getOrNull()
+        val fields = payload?.entrySet()?.joinToString(",") { (name, field) -> "$name:${field.toString().length}" }
+        Timber.tag("NeteaseWire").i(
+            "NetEase request %s %s headers=%s cookies=%s bodyLength=%d body=%s",
+            request.method, request.url.encodedPath, request.headers.names().distinct().filterNot { it.startsWith(":") }.sorted(),
+            cookieNames, serialized.length, fields,
+        )
     }
 
     internal fun decodeResponseBytes(bytes: ByteArray, mode: String, limit: Int = MAX_RESPONSE_BYTES): ByteArray {

@@ -1,5 +1,6 @@
 package com.ljyh.mei.data.network
 
+import timber.log.Timber
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
@@ -54,7 +55,7 @@ internal object SourceNativeSdk {
                     JsonObject().apply {
                         addProperty("deviceId", identity)
                         addProperty("sDeviceId", config["sDeviceId"].orEmpty())
-                        addProperty("model", Build.MODEL)
+                        addProperty("model", NeteaseDeviceFacts.of(state.context).model)
                         addProperty("ydDeviceToken", yd)
                         addProperty("checkToken", check)
                         addProperty("headerAntiCheatToken", antiCheat)
@@ -62,6 +63,9 @@ internal object SourceNativeSdk {
                             addProperty("nmcid", cookies.nmcid); addProperty("nmdi", cookies.nmdi); addProperty("nmtid", cookies.nmtid)
                         })
                     }
+                    } catch (error: Throwable) {
+                        Timber.tag("SourceNativeSdk").w(error, "netease.securityHeaders failed: %s", error)
+                        throw error
                     } finally { state.networkAllowed = { false } }
                 } }
             }

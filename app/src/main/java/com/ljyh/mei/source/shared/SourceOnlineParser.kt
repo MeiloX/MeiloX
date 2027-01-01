@@ -186,6 +186,9 @@ internal fun JsonObject.optionalInt(key: String): Int? = get(key)?.takeUnless { 
 /** Carries a sanitized, bounded service business rejection for direct login UI display. */
 class SourceLoginRejectedException(val displayMessage: String) : java.io.IOException("Source login rejected")
 
+/** Raised when the service refused the password login until a verification code is provided instead. */
+class SourceLoginCaptchaRequiredException(val displayMessage: String) : java.io.IOException("Source login captcha required")
+
 /** Carries a sanitized recycled/twice-used phone account confirmation challenge. */
 data class SourcePhoneReuseChallenge(
     val challengeId: String,
@@ -247,7 +250,10 @@ internal fun JsonObject.validatedPhoneReuseChallenge(): SourcePhoneReuseChalleng
 internal fun requireSourceLoginAuthenticated(value: JsonElement) {
     val result = value.featureObject()
     when (result.featureText("status", optional = true)) {
-        "rejected" -> throw SourceLoginRejectedException(result.validatedLoginRejectionMessage() ?: invalidFeature())
+        "rejected" -> {
+            val message = result.validatedLoginRejectionMessage() ?: invalidFeature()
+            throw if (result.featureBoolean("captchaRequired")) SourceLoginCaptchaRequiredException(message) else SourceLoginRejectedException(message)
+        }
         "phone_reuse_confirmation" -> throw SourcePhoneReuseConfirmationRequiredException(
             result.validatedPhoneReuseChallenge() ?: invalidFeature(),
         )

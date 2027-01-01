@@ -44,6 +44,7 @@ import com.ljyh.mei.ui.screen.setting.StorageManagementScreen
 import com.ljyh.mei.ui.screen.setting.WidgetSettingsScreen
 import com.ljyh.mei.ui.screen.setting.GeneralSettings
 import com.ljyh.mei.ui.screen.setting.LocalMcpSettings
+import com.ljyh.mei.ui.screen.setting.NeteaseDeviceProfileSettings
 import com.ljyh.mei.ui.screen.setting.PlaySetting
 import com.ljyh.mei.ui.screen.setting.EqualizerSettings
 import com.ljyh.mei.ui.screen.setting.LyricsSettings
@@ -252,6 +253,10 @@ fun NavGraphBuilder.navigationBuilder(
 
     composable(Screen.LocalMcpSettings.route) {
         LocalMcpSettings()
+    }
+
+    composable(Screen.NeteaseDeviceProfile.route) {
+        NeteaseDeviceProfileSettings()
     }
 
     composable(Screen.LyricsSettings.route) {
@@ -551,6 +556,7 @@ fun navigationEntry(
         path == Screen.LiquidGlassSettings.route -> LiquidGlassSettings()
         path == Screen.GeneralSettings.route -> GeneralSettings()
         path == Screen.LocalMcpSettings.route -> LocalMcpSettings()
+        path == Screen.NeteaseDeviceProfile.route -> NeteaseDeviceProfileSettings()
         path == Screen.LyricsSettings.route -> LyricsSettings()
         path.startsWith("${Screen.LyricSourceRulesSettings.route}/") ->
             LyricSourceRulesSettings(android.net.Uri.decode(path.substringAfterLast('/')))
