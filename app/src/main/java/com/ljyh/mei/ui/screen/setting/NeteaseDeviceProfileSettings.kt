@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -25,7 +24,6 @@ import io.github.neoruaa.glasmio.ui.GlasmioAlertButtonSpec
 import io.github.neoruaa.glasmio.ui.GlasmioAlertDialog
 import io.github.neoruaa.glasmio.ui.GlasmioAlertFieldGroup
 import io.github.neoruaa.glasmio.ui.GlasmioAlertTextField
-import io.github.neoruaa.glasmio.ui.GlasmioGroupedTableFooter
 import io.github.neoruaa.glasmio.ui.GlasmioListRow
 
 /** The device details the NetEase sign-in reports; every field can be replaced by a value of the user's choosing. */
@@ -81,10 +79,13 @@ internal fun NeteaseDeviceProfileSettings() {
         }
     }
 
-    val numeric = editing?.let { key -> NeteaseDeviceField.entries.first { it.key == key } }?.let(::isNumeric) == true
-    editing?.let { key ->
-        val field = NeteaseDeviceField.entries.first { it.key == key }
+    val editingField = editing?.let { key -> NeteaseDeviceField.entries.firstOrNull { it.key == key } }
+    editingField?.let { field ->
+        val key = field.key
+        val numeric = isNumeric(field)
+        val allowSigned = field == NeteaseDeviceField.Charging
         val current = entries[key].orEmpty()
+        val placeholder = remember(field) { NeteaseDeviceFacts.deviceValue(context, field) }
         var input by remember(key, current) { mutableStateOf(TextFieldValue(current, androidx.compose.ui.text.TextRange(current.length))) }
         val numberValid = !numeric || input.text.isBlank() || input.text.trim().toLongOrNull() != null
         GlasmioAlertDialog(
@@ -108,14 +109,28 @@ internal fun NeteaseDeviceProfileSettings() {
             GlasmioAlertFieldGroup {
                 GlasmioAlertTextField(
                     value = input,
-                    onValueChange = { input = it.copy(text = it.text.take(200)) },
-                    placeholder = NeteaseDeviceFacts.deviceValue(context, field),
-                    keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+                    onValueChange = { next ->
+                        if (next.text.length <= 200) {
+                            input = next
+                        } else {
+                            val clamped = next.text.take(200)
+                            input = next.copy(
+                                text = clamped,
+                                selection = androidx.compose.ui.text.TextRange(
+                                    next.selection.start.coerceAtMost(clamped.length),
+                                    next.selection.end.coerceAtMost(clamped.length),
+                                ),
+                            )
+                        }
+                    },
+                    placeholder = placeholder,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (numeric && !allowSigned) KeyboardType.Number else KeyboardType.Text,
+                    ),
                 )
             }
         }
     }
-
     if (confirmReset) {
         GlasmioAlertDialog(
             visible = true,

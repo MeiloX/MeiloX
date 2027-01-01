@@ -1,7 +1,6 @@
 package com.ljyh.mei.data.network
 
 import android.content.Context
-import java.io.File
 import android.util.Base64
 import java.net.URLEncoder
 
@@ -30,8 +29,9 @@ internal object NeteaseOfficialDeviceId {
         )
     }
 
-    /** DIAGNOSTIC BUILD: the system's per-device identifier, as the original reported it. */
-    fun installationId(context: Context): String = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+    fun installationId(context: Context): String = runCatching {
+        android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+    }.getOrNull().orEmpty().ifBlank { NULL_DEVICE_FIELD }
 
     private fun normalizeLocalId(value: String): String = when {
         value.length >= 24 -> value.substring(8, 24)

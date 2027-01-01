@@ -66,6 +66,7 @@ enum class NeteaseDeviceField(val key: String, val group: Group, val title: Int,
             val editor = preferences(context).edit().clear()
             for (field in entries) editor.putString(field.key, field.value)
             editor.apply()
+            NeteaseDeviceFacts.invalidate()
         }
 
         /** Removes the plain copies of the fingerprint record that the earlier diagnostic builds left behind. */
@@ -76,7 +77,10 @@ enum class NeteaseDeviceField(val key: String, val group: Group, val title: Int,
             }
         }
 
-        fun reset(context: Context) = preferences(context).edit().clear().apply()
+        fun reset(context: Context) {
+            preferences(context).edit().clear().apply()
+            NeteaseDeviceFacts.invalidate()
+        }
 
         private fun preferences(context: Context): SharedPreferences =
             context.getSharedPreferences("netease-device-profile", Context.MODE_PRIVATE)
@@ -106,7 +110,9 @@ class NeteaseDeviceFacts private constructor(context: Context, private val entri
     val simAbsent: Boolean = simStates != null && simStates.all { it == "ABSENT" }
     val countryIso: String = text(NeteaseDeviceField.CountryIso)?.uppercase() ?: telephonyCountry(context)
     val simPresent: Boolean = simStates?.let { it.any { state -> state != "ABSENT" && state != "UNKNOWN" } }
-        ?: ((context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).simState != TelephonyManager.SIM_STATE_ABSENT)
+        ?: runCatching {
+            (context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager)?.simState != TelephonyManager.SIM_STATE_ABSENT
+        }.getOrDefault(false)
 
     /** Reported network type: `wifi`, `mobile`, `vpn`, `ethernet`, `none`, or `null` for the current network. */
     val network: String? = text(NeteaseDeviceField.Network)?.lowercase()
@@ -142,10 +148,17 @@ class NeteaseDeviceFacts private constructor(context: Context, private val entri
     val buildFingerprint: String = "$brand/$product/$device:$osRelease/${Build.ID}/${Build.VERSION.INCREMENTAL.orEmpty()}:${Build.TYPE}/${Build.TAGS}"
 
     companion object {
-        private class Revision(val stamp: Long, val facts: NeteaseDeviceFacts)
+        private class Revision(val version: Long, val facts: NeteaseDeviceFacts)
+
+        private val profileVersion = java.util.concurrent.atomic.AtomicLong(0L)
 
         @Volatile
         private var cached: Revision? = null
+
+        internal fun invalidate() {
+            profileVersion.incrementAndGet()
+            cached = null
+        }
 
             /** The value this device has for a fact, shown next to an entry the user left empty. */
         fun deviceValue(context: Context, field: NeteaseDeviceField): String? {
@@ -216,8 +229,9 @@ class NeteaseDeviceFacts private constructor(context: Context, private val entri
             }.getOrNull()?.takeIf(String::isNotBlank)
         }
 
-        private fun telephonyCountry(context: Context): String =
-            (context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).networkCountryIso.uppercase()
+        private fun telephonyCountry(context: Context): String = runCatching {
+            (context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager)?.networkCountryIso.orEmpty().uppercase()
+        }.getOrDefault("")
 
         private fun meminfo(name: String): String? =
             java.io.File("/proc/meminfo").useLines { lines -> lines.firstOrNull { it.startsWith(name) }?.split(Regex("\\s+"))?.getOrNull(1) }
@@ -226,11 +240,10 @@ class NeteaseDeviceFacts private constructor(context: Context, private val entri
         fun of(context: Context): NeteaseDeviceFacts {
             // The context may carry the official identity; the entries are the application's own.
             val applicationContext = (context as? android.content.ContextWrapper)?.baseContext?.applicationContext ?: context.applicationContext ?: context
-            val preferences = applicationContext.getSharedPreferences("netease-device-profile", Context.MODE_PRIVATE)
-            val stamp = preferences.all.values.hashCode().toLong() shl 32 or preferences.all.size.toLong()
-            cached?.takeIf { it.stamp == stamp }?.let { return it.facts }
+            val version = profileVersion.get()
+            cached?.takeIf { it.version == version }?.let { return it.facts }
             return NeteaseDeviceFacts(context, NeteaseDeviceField.entries(applicationContext)).also { facts ->
-                cached = Revision(stamp, facts)
+                cached = Revision(version, facts)
             }
         }
     }

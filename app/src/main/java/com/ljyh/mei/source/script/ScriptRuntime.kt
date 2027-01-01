@@ -209,17 +209,24 @@ class ScriptRuntime @Inject constructor(@ApplicationContext private val context:
                             val gson = Gson()
                             val entropy = SecureRandom()
                             var state: JsonElement? = null
+                            val neteaseFacts = if (manifest.id == BundledSourceProvisioner.NETEASE_ID) {
+                                com.ljyh.mei.data.network.NeteaseDeviceFacts.of(context)
+                            } else {
+                                null
+                            }
                             repeat(5) { hop ->
                                 guard()
                                 val pluginContext = newContext(manifest, configuration, storage, entropy, verifiedUserId, readOnlyStorage).apply {
                                     add("device", JsonObject().apply {
                                         addProperty("installationId", ScriptPlatformSdk.installationDeviceId(context, "script:${manifest.id}:default"))
-                                        // The device as the user chose to present it to the source.
-                                        val facts = com.ljyh.mei.data.network.NeteaseDeviceFacts.of(context)
-                                        addProperty("resolution", "${facts.screenWidth}x${facts.screenHeight}")
-                                        addProperty("osVersion", facts.osRelease)
-                                        addProperty("model", facts.model)
-                                        addProperty("brand", facts.brand)
+                                        addProperty(
+                                            "resolution",
+                                            neteaseFacts?.let { "${it.screenWidth}x${it.screenHeight}" }
+                                                ?: context.resources.displayMetrics.let { "${it.widthPixels}x${it.heightPixels}" },
+                                        )
+                                        addProperty("osVersion", neteaseFacts?.osRelease ?: android.os.Build.VERSION.RELEASE)
+                                        addProperty("model", neteaseFacts?.model ?: android.os.Build.MODEL)
+                                        addProperty("brand", neteaseFacts?.brand ?: android.os.Build.BRAND)
                                         addProperty("processName", context.applicationInfo.processName ?: context.packageName)
                                         addProperty("pid", android.os.Process.myPid())
                                         addProperty("processEpoch", processEpoch)
@@ -289,20 +296,6 @@ class ScriptRuntime @Inject constructor(@ApplicationContext private val context:
                                     if (envelope?.has("error") == true) {
                                         val code = scriptErrorCode(operation, envelope)
                                         pluginError = true
-                                        if (traceAccount) {
-                                            // Where the script stopped: its own failure reason, the API code it saw and its last step.
-                                            val failure = envelope?.get("error")?.takeIf(JsonElement::isJsonObject)?.asJsonObject
-                                            fun detail(name: String) = failure?.get(name)?.takeIf(JsonElement::isJsonPrimitive)?.asString
-                                            val last = traceResponseBody(response)
-                                            fun serverText(name: String) = last?.get(name)?.takeIf(JsonElement::isJsonPrimitive)?.asString
-                                            Timber.tag("ScriptRuntime").w(
-                                                "NetEase login plugin error code=%s reason=%s apiCode=%s step=%s lastHttp=%s lastCode=%s lastMessage=%s",
-                                                detail("code"), detail("reason"), detail("apiCode"),
-                                                state?.takeIf(JsonElement::isJsonObject)?.asJsonObject?.get("step")?.takeIf(JsonElement::isJsonPrimitive)?.asString,
-                                                response?.get("status"), serverText("code"),
-                                                serverText("message") ?: serverText("msg") ?: serverText("msgInfo"),
-                                            )
-                                        }
                                         if (!traceLibrary && phoneBindingAction == null && code == SourceErrorCode.INVALID_RESPONSE) {
                                             val action = params.get("action")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
                                                 ?.asString?.takeIf { candidate ->

@@ -17,7 +17,6 @@ import android.test.mock.MockPackageManager
 import android.util.Base64
 import java.security.SecureRandom
 import android.util.Log
-import android.util.Pair
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -25,10 +24,7 @@ import com.ljyh.mei.constants.NeteaseNmcidKey
 import com.ljyh.mei.constants.NeteaseNmdiFinalKey
 import com.ljyh.mei.constants.NeteaseNmdiKey
 import com.ljyh.mei.constants.NeteaseNmtidKey
-import java.net.HttpURLConnection
 import java.net.InetAddress
-import java.net.Proxy
-import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
@@ -110,8 +106,9 @@ class NeteaseLoginSecurity internal constructor(
 
     suspend fun ydDeviceToken(): String = withContext(Dispatchers.IO) {
         cachedYdDeviceToken?.takeIf(String::isNotBlank) ?: synchronized(this@NeteaseLoginSecurity) {
-            cachedYdDeviceToken?.takeIf(String::isNotBlank) ?: deviceFingerprint.register(DEVICE_PRODUCT_ID, NeteaseDeviceCollector(sdkContext)).also {
-                cachedYdDeviceToken = it
+            cachedYdDeviceToken?.takeIf(String::isNotBlank) ?: deviceFingerprint.register(DEVICE_PRODUCT_ID, NeteaseDeviceCollector(sdkContext)).let { registration ->
+                if (registration.registered) cachedYdDeviceToken = registration.token
+                registration.token
             }
         }
     }
@@ -227,24 +224,23 @@ class NeteaseLoginSecurity internal constructor(
 
     private inner class FingerprintTransport : NeteaseDeviceFingerprint.Transport {
         override fun upload(body: ByteArray): String {
-            val connection = URL(FINGERPRINT_UPLOAD_URL).openConnection(Proxy.NO_PROXY) as HttpURLConnection
+            if (!networkAllowed()) return ""
             return try {
-                connection.requestMethod = "POST"
-                connection.setRequestProperty("Content-Type", "application/octet-stream")
-                connection.doOutput = true
-                connection.connectTimeout = FINGERPRINT_UPLOAD_TIMEOUT_MS
-                connection.readTimeout = FINGERPRINT_UPLOAD_TIMEOUT_MS
-                connection.setFixedLengthStreamingMode(body.size)
-                connection.outputStream.use { it.write(body) }
-                if (connection.responseCode != SDK_SUCCESS) {
-                    ""
-                } else {
-                    connection.inputStream.bufferedReader().use { it.readText() }
+                val request = Request.Builder()
+                    .url(FINGERPRINT_UPLOAD_URL)
+                    .post(body.toRequestBody(OCTET_STREAM_MEDIA_TYPE))
+                    .build()
+                val uploadClient = client.newBuilder()
+                    .connectTimeout(FINGERPRINT_UPLOAD_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                    .readTimeout(FINGERPRINT_UPLOAD_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                    .writeTimeout(FINGERPRINT_UPLOAD_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+                    .build()
+                if (!networkAllowed()) return ""
+                uploadClient.newCall(request).execute().use { response ->
+                    if (response.code != SDK_SUCCESS) "" else response.body.string()
                 }
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 ""
-            } finally {
-                connection.disconnect()
             }
         }
     }
@@ -348,6 +344,7 @@ class NeteaseLoginSecurity internal constructor(
             const val DEFAULT_NETWORK_TIMEOUT_MS = 10_000
         const val SDK_CALLBACK_TIMEOUT_SECONDS = 20L
         val FORM_MEDIA_TYPE = "application/x-www-form-urlencoded".toMediaType()
+        private val OCTET_STREAM_MEDIA_TYPE = "application/octet-stream".toMediaType()
     }
 }
 

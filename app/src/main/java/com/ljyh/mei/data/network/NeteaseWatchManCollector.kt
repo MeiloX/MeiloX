@@ -1,30 +1,29 @@
 package com.ljyh.mei.data.network
 
+import android.Manifest
 import android.content.Context
 import android.content.ContextWrapper
-import android.os.BatteryManager
-import android.system.Os
-import android.telephony.TelephonyManager
-import android.os.Process
-import android.os.StatFs
 import android.content.pm.PackageManager
-import android.os.Build
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.BatteryManager
+import android.os.Process
+import android.os.StatFs
 import android.os.SystemClock
+import android.system.Os
+import android.telephony.TelephonyManager
 import java.io.File
-import java.net.NetworkInterface
 import java.util.zip.CRC32
-import timber.log.Timber
 
 /** Gathers the device facts of the anti-cheat registration payload (formerly collected by native code). */
 internal class NeteaseWatchManCollector(private val context: Context, override val channel: String) : NeteaseWatchMan.Collector {
+    private fun baseContext(): Context = (context as? ContextWrapper)?.baseContext ?: context
+
     override fun collect(): Map<String, Any> {
         val facts = NeteaseDeviceFacts.of(context)
         val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE)
-        val device = (context as ContextWrapper).baseContext
-        val wifi = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
-            .invoke(null, Context.WIFI_SERVICE)
+        val device = baseContext()
+        val wifiClassName = serviceBinderClassName(Context.WIFI_SERVICE)
         return linkedMapOf(
             "ABS" to ACCESSIBILITY_REPORT,
             "F" to 0,
@@ -33,11 +32,11 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
             "bl" to batteryLevel(facts, device),
             "fd" to availableGb(facts, device),
             "fm" to memFreeKb(facts),
-            "hf" to wifi?.javaClass?.name.orEmpty(),
+            "hf" to wifiClassName,
             "nt" to networkState(facts),
             // Root is never reported.
             "r" to 0,
-            "sin" to accessibility.javaClass.name,
+            "sin" to accessibility?.javaClass?.name.orEmpty(),
             "sr" to mapOf("sw" to 0),
             "t" to facts.screenSize,
             "u" to 0,
@@ -53,16 +52,24 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
      * Accessibility services, debugging and root are never reported; the remaining facts carry the values the
      * original runtime reports when a fact is unavailable.
      */
+    @Suppress("DEPRECATION")
     override fun collectRegistration(): Map<String, Any> {
         val application = context.applicationContext
-        val packageInfo = application.packageManager.getPackageInfo(application.packageName, PackageManager.GET_SIGNATURES)
+        val packageInfo = runCatching {
+            application.packageManager.getPackageInfo(application.packageName, PackageManager.GET_SIGNATURES)
+        }.getOrNull()
         val crc = CRC32()
-        crc.update(packageInfo.signatures?.firstOrNull()?.hashCode().toString().toByteArray())
-        val device = (context as ContextWrapper).baseContext
+        crc.update(packageInfo?.signatures?.firstOrNull()?.hashCode().toString().toByteArray())
+        val device = baseContext()
         val facts = NeteaseDeviceFacts.of(context)
-        val payload = linkedMapOf<String, Any>(
-            "A" to packageInfo.lastUpdateTime / 1000,
-            "q" to packageInfo.firstInstallTime / 1000,
+        val hardware = runCatching {
+            File("/proc/cpuinfo").useLines { lines ->
+                lines.firstOrNull { it.startsWith("Hardware") }?.substringAfter(": ")?.trim()?.let { "($it)" }
+            }
+        }.getOrNull() ?: "Unknown"
+        return linkedMapOf(
+            "A" to ((packageInfo?.lastUpdateTime ?: 0L) / 1000),
+            "q" to ((packageInfo?.firstInstallTime ?: 0L) / 1000),
             "ABS" to ACCESSIBILITY_REPORT,
             "B" to facts.osSdk,
             "BP" to facts.board,
@@ -85,7 +92,7 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
             "bl" to batteryLevel(facts, device),
             "bn" to facts.brightness,
             "c" to "${facts.screenWidth}*${facts.screenHeight}",
-            "cp" to (File("/proc/cpuinfo").readLines().firstOrNull { it.startsWith("Hardware") }?.substringAfter(": ")?.let { "($it)" } ?: "Unknown"),
+            "cp" to hardware,
             "cs" to chargingState(facts, device),
             "f" to Process.myPid(),
             "fd" to availableGb(facts, device),
@@ -93,8 +100,7 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
             "g" to facts.appVersion,
             "h" to SDK_DIGEST,
             "h2" to crc.value.toInt(),
-            "hf" to Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
-                .invoke(null, Context.WIFI_SERVICE)?.javaClass?.name.orEmpty(),
+            "hf" to serviceBinderClassName(Context.WIFI_SERVICE),
             "icp" to 0,
             "inf" to 0,
             "ll" to facts.language,
@@ -121,12 +127,20 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
             "wp" to "",
             "y" to bootTime(),
         )
-        Timber.tag("NeteaseWire").i("NetEase registration shape %s", payload.entries.joinToString(",") { "${it.key}:${it.value.toString().length}" })
-        return payload
     }
 
-    private fun systemProperty(name: String): String =
-        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, name) as String
+    private fun serviceBinderClassName(serviceName: String): String = runCatching {
+        Class.forName("android.os.ServiceManager")
+            .getMethod("getService", String::class.java)
+            .invoke(null, serviceName)
+            ?.javaClass?.name.orEmpty()
+    }.getOrDefault("")
+
+    private fun systemProperty(name: String): String = runCatching {
+        Class.forName("android.os.SystemProperties")
+            .getMethod("get", String::class.java)
+            .invoke(null, name) as? String ?: ""
+    }.getOrDefault("")
 
     /** The registration identity "I": the installation's own random 16 hex digits, used by the server to issue the device ID. */
     private fun registrationIdentity(): String = NeteaseOfficialDeviceId.installationId(context)
@@ -140,10 +154,13 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
      * subscription, bit 4 when USB debugging is enabled, bit 5 and bit 0 when further checks of the original runtime hit.
      */
     private fun environmentFlags(facts: NeteaseDeviceFacts): Int {
-        val device = (context as ContextWrapper).baseContext
-        val telephony = device.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+        val device = baseContext()
+        val simAbsent = facts.simAbsent || (facts.simStates == null && runCatching {
+            val telephony = device.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+            telephony?.simState == TelephonyManager.SIM_STATE_ABSENT
+        }.getOrDefault(false))
         // Debugging is never reported; only the absence of a SIM raises the second flag.
-        return if (facts.simAbsent || (facts.simStates == null && telephony.simState == TelephonyManager.SIM_STATE_ABSENT)) 12 else 8
+        return if (simAbsent) 12 else 8
     }
 
     /** Seconds between the epoch and the boot of the device, as the original runtime derives it from the clocks. */
@@ -151,7 +168,10 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
 
     private fun chargingState(facts: NeteaseDeviceFacts, device: Context): Int {
         facts.charging?.let { return it }
-        val status = (device.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS)
+        val status = runCatching {
+            (device.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager)
+                ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS)
+        }.getOrNull()
         return when (status) {
             BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL -> 1
             BatteryManager.BATTERY_STATUS_DISCHARGING, BatteryManager.BATTERY_STATUS_NOT_CHARGING -> 0
@@ -160,10 +180,10 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
     }
 
     private fun availableGb(facts: NeteaseDeviceFacts, device: Context): String =
-        "${facts.storageAvailableGb ?: (StatFs(device.dataDir.path).availableBytes / 0x40000000)}"
+        "${facts.storageAvailableGb ?: runCatching { StatFs(device.dataDir.path).availableBytes / 0x40000000 }.getOrDefault(0L)}"
 
     private fun totalGb(facts: NeteaseDeviceFacts, device: Context): String =
-        "${facts.storageTotalGb ?: (StatFs(device.dataDir.path).totalBytes / 0x40000000)}"
+        "${facts.storageTotalGb ?: runCatching { StatFs(device.dataDir.path).totalBytes / 0x40000000 }.getOrDefault(0L)}"
 
     /**
      * Files open below the app's data directory at registration time, in descriptor order. The original runtime lists
@@ -180,22 +200,20 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
 
     private fun batteryLevel(facts: NeteaseDeviceFacts, device: Context): Int {
         facts.battery?.let { return it }
-        val batteryDir = File("/sys/class/power_supply").list().orEmpty()
-            .firstOrNull { File("/sys/class/power_supply", "$it/type").readText().trim() == "Battery" }
-        return batteryDir?.let { File("/sys/class/power_supply", "$it/capacity").readText().trim().toInt() }
-            ?: (device.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return runCatching {
+            val manager = device.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it != Int.MIN_VALUE }
+        }.getOrNull() ?: -1
     }
 
     private fun memFreeKb(facts: NeteaseDeviceFacts): String = facts.memFreeKb?.toString() ?: meminfo("MemFree:")
     private fun memTotalKb(facts: NeteaseDeviceFacts): String = facts.memTotalKb?.toString() ?: meminfo("MemTotal:")
 
-    private fun meminfo(field: String): String =
-        File("/proc/meminfo").readLines().first { it.startsWith(field) }.split(Regex("\\s+"))[1]
-
-    private fun interfaceAddress(): String =
-        NetworkInterface.getNetworkInterfaces().asSequence().filter { it.name != "lo" }
-            .flatMap { it.inetAddresses.asSequence() }.filterIsInstance<java.net.Inet4Address>()
-            .firstOrNull()?.hostAddress ?: ""
+    private fun meminfo(field: String): String = runCatching {
+        File("/proc/meminfo").useLines { lines ->
+            lines.firstOrNull { it.startsWith(field) }?.split(Regex("\\s+"))?.getOrNull(1)
+        }
+    }.getOrNull().orEmpty()
 
     /** The network type code of the reported name: 1 Wi-Fi or Ethernet, 3 mobile, 0 anything else. */
     private fun reportedNetwork(name: String): Int = when (name) {
@@ -206,21 +224,25 @@ internal class NeteaseWatchManCollector(private val context: Context, override v
 
     private fun networkState(facts: NeteaseDeviceFacts): Int {
         facts.network?.let { return reportedNetwork(it) }
-        val permission = context.checkCallingOrSelfPermission("android.permission.ACCESS_NETWORK_STATE")
-        if (permission != 0) return permission
-        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = manager.activeNetwork ?: return 0
-        val capabilities = manager.getNetworkCapabilities(network) ?: return 0
-        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return 1
-        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return 0
-        val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager
-        val subtype = telephony.networkType
-        if (subtype == 13 && !telephony.isNetworkRoaming) return 4
-        return if (subtype in setOf(3, 8, 5, 15, 14, 12, 10, 9, 6)) 3 else 2
+        if (context.checkCallingOrSelfPermission(Manifest.permission.ACCESS_NETWORK_STATE) != PackageManager.PERMISSION_GRANTED) {
+            return 0
+        }
+        return runCatching {
+            val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return 0
+            val network = manager.activeNetwork ?: return 0
+            val capabilities = manager.getNetworkCapabilities(network) ?: return 0
+            when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 1
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 3
+                else -> 0
+            }
+        }.getOrDefault(0)
     }
 
     private fun proxyAddress(): String =
         System.getProperty("http.proxyHost").orEmpty() + ":" + System.getProperty("http.proxyPort").orEmpty()
+
     private companion object {
         /** The accessibility report as the original runtime serialises it. */
         const val ACCESSIBILITY_REPORT = "{\n\t\"s\" : 0\n}\n"

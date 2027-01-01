@@ -76,7 +76,7 @@ internal class NeteaseDeviceCollector(private val context: Context) {
         str(15, "com.netease.cloudmusic")
         str(16, "ct")
         num(17, 2)
-        str(149, runCatching { val pm = (context as ContextWrapper).baseContext.packageManager; pm.getApplicationInfo((context as ContextWrapper).baseContext.packageName, 0).loadLabel(pm).toString() }.getOrNull())
+        str(149, runCatching { val base = (context as? ContextWrapper)?.baseContext ?: context; base.packageManager.getApplicationInfo(base.packageName, 0).loadLabel(base.packageManager).toString() }.getOrNull())
         num(151, 2701)
         num(153, 1)
         str(152, packageName)
@@ -93,8 +93,8 @@ internal class NeteaseDeviceCollector(private val context: Context) {
         str(120, "baiduv2:" + state.getValue("oaid"))
 
         // The model: build, platform, firmware and display.
-        str(18, Build.BRAND)
-        str(19, Build.MODEL)
+        str(18, facts.brand)
+        str(19, facts.model)
         str(34, "Qualcomm^^Adreno (TM) 740")
         str(39, runCatching { File("/proc/version").bufferedReader().use { it.readLine()?.trim() } }.getOrNull())
         str(46, Build.VERSION.SECURITY_PATCH)
@@ -133,13 +133,15 @@ internal class NeteaseDeviceCollector(private val context: Context) {
         str(38, androidId)
         str(48, inputDevices())
         str(54, listOf(facts.soc, facts.soc).filter(String::isNotBlank).joinToString(","))
-        val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-        val slots = runCatching { telephony.activeModemCount }.getOrDefault(1).coerceAtLeast(1)
-        str(56, facts.simStates?.joinToString(",") ?: (0 until slots).joinToString(",") { i -> simStateName(telephony.getSimState(i)) })
+        val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        val slots = runCatching { telephony?.activeModemCount ?: 1 }.getOrDefault(1).coerceAtLeast(1)
+        str(56, facts.simStates?.joinToString(",") ?: (0 until slots).joinToString(",") { i ->
+            simStateName(runCatching { telephony?.getSimState(i) ?: TelephonyManager.SIM_STATE_UNKNOWN }.getOrDefault(TelephonyManager.SIM_STATE_UNKNOWN))
+        })
         // Accessibility services are never reported.
         str(110, facts.network ?: networkTransport())
         // Device facts about other apps come from the system's own package manager; the official identity stays with the fields above.
-        val devicePackageManager = (context as ContextWrapper).baseContext.packageManager
+        val devicePackageManager = ((context as? ContextWrapper)?.baseContext ?: context).packageManager
         // Application paths: this app, the WebView provider, the Google framework and the default keyboard.
         val keyboardPackage = facts.keyboardPackage ?: Settings.Secure.getString(resolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
         str(115, (listOfNotNull(application.applicationInfo.sourceDir) + listOfNotNull(
@@ -189,14 +191,16 @@ internal class NeteaseDeviceCollector(private val context: Context) {
         num(263, 1)
 
         // Memory, storage and clocks.
-        val memory = ActivityManager.MemoryInfo().also { (application.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
+        val memory = ActivityManager.MemoryInfo().also {
+            (application.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(it)
+        }
         num(41, facts.memFreeKb ?: (memory.availMem / 1024))
         num(42, Runtime.getRuntime().maxMemory() / 1024)
-        val storage = StatFs(android.os.Environment.getExternalStorageDirectory().path)
-        num(79, facts.storageAvailableGb?.shl(30) ?: storage.availableBytes)
-        num(80, facts.storageTotalGb?.shl(30) ?: storage.totalBytes)
-        num(81, facts.storageAvailableGb?.shl(18) ?: storage.freeBlocks.toLong())
-        num(82, facts.storageTotalGb?.shl(18) ?: storage.blockCount.toLong())
+        val storage = runCatching { StatFs(android.os.Environment.getExternalStorageDirectory().path) }.getOrNull()
+        num(79, facts.storageAvailableGb?.shl(30) ?: storage?.availableBytes ?: 0L)
+        num(80, facts.storageTotalGb?.shl(30) ?: storage?.totalBytes ?: 0L)
+        num(81, facts.storageAvailableGb?.shl(18) ?: storage?.freeBlocksLong ?: 0L)
+        num(82, facts.storageTotalGb?.shl(18) ?: storage?.blockCountLong ?: 0L)
         num(121, now)
         num(123, SystemClock.elapsedRealtime() - started)
         num(172, stateFile().lastModified())
@@ -209,9 +213,6 @@ internal class NeteaseDeviceCollector(private val context: Context) {
         num(259, android.os.Process.myUid().toLong())
         return fields
     }
-
-    private fun mac(state: Map<String, String>, key: String): String =
-        state.getValue(key).chunked(2).joinToString(":")
 
     /** Values kept across runs in the app's private directory (random on first use): the stand-ins and the registration state. */
     private fun deviceState(): Map<String, String> {
@@ -272,33 +273,48 @@ internal class NeteaseDeviceCollector(private val context: Context) {
         return hex.substring(0, 8) + "-" + hex.substring(8, 12) + "-" + hex.substring(12, 16) + "-" + hex.substring(16, 20) + "-" + hex.substring(20)
     }
 
-    private fun networkAddresses(): String? =
-        Collections.list(NetworkInterface.getNetworkInterfaces()).filter { it.hardwareAddress != null }
-            .joinToString(",") { it.name + ":" + it.hardwareAddress.joinToString(":") { "%02x".format(it) } }.ifEmpty { null }
+    private fun networkAddresses(): String? = runCatching {
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+        Collections.list(interfaces)
+            .mapNotNull { iface ->
+                val hw = runCatching { iface.hardwareAddress }.getOrNull() ?: return@mapNotNull null
+                iface.name + ":" + hw.joinToString(":") { "%02x".format(it) }
+            }
+            .joinToString(",")
+            .ifEmpty { null }
+    }.getOrNull()
 
-    private fun openGlRenderer(): String? {
+    private fun openGlRenderer(): String? = runCatching {
         val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        if (display == EGL14.EGL_NO_DISPLAY) return null
         val version = IntArray(2)
         if (!EGL14.eglInitialize(display, version, 0, version, 1)) return null
-        val attributes = intArrayOf(EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE)
+        val attributes = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE,
+        )
         val configs = arrayOfNulls<EGLConfig>(1)
         val count = IntArray(1)
         if (!EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) || count[0] < 1) return null
-        val surface = EGL14.eglCreatePbufferSurface(display, configs[0], intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
-        val glContext = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
-        if (!EGL14.eglMakeCurrent(display, surface, surface, glContext)) return null
-        val vendor = GLES10.glGetString(GLES10.GL_VENDOR)
-        val renderer = GLES10.glGetString(GLES10.GL_RENDERER)
-        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-        EGL14.eglDestroyContext(display, glContext)
-        EGL14.eglDestroySurface(display, surface)
-        EGL14.eglTerminate(display)
-        return "$vendor^^$renderer"
-    }
+        var surface = EGL14.EGL_NO_SURFACE
+        var glContext = EGL14.EGL_NO_CONTEXT
+        try {
+            surface = EGL14.eglCreatePbufferSurface(display, configs[0], intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+            glContext = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+            if (surface == EGL14.EGL_NO_SURFACE || glContext == EGL14.EGL_NO_CONTEXT) return null
+            if (!EGL14.eglMakeCurrent(display, surface, surface, glContext)) return null
+            val vendor = GLES10.glGetString(GLES10.GL_VENDOR) ?: return null
+            val renderer = GLES10.glGetString(GLES10.GL_RENDERER) ?: return null
+            "$vendor^^$renderer"
+        } finally {
+            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            if (glContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, glContext)
+            if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
+        }
+    }.getOrNull()
 
     private fun inputDevices(): String? {
-        val manager = context.getSystemService(Context.INPUT_SERVICE) as InputManager
+        val manager = context.getSystemService(Context.INPUT_SERVICE) as? InputManager ?: return null
         val names = ArrayList<String>()
         // name_id_sources_keyboardType_isVirtual_isExternal; the built-in virtual device first, then by name.
         val devices = ArrayList<InputDevice>()
@@ -319,7 +335,7 @@ internal class NeteaseDeviceCollector(private val context: Context) {
     }
 
     private fun networkTransport(): String {
-        val manager = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val manager = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return "none"
         val capabilities = manager.getNetworkCapabilities(manager.activeNetwork ?: return "none") ?: return "none"
         return when {
             capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> "vpn"
@@ -335,7 +351,7 @@ internal class NeteaseDeviceCollector(private val context: Context) {
             ?.joinToString(",")?.ifEmpty { null }
 
     private fun dnsServers(): String? {
-        val manager = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val manager = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
         val link = manager.getLinkProperties(manager.activeNetwork ?: return null) ?: return null
         return link.dnsServers.joinToString(",") { it.hostAddress }.ifEmpty { null }
     }
@@ -355,12 +371,9 @@ internal class NeteaseDeviceCollector(private val context: Context) {
             return "$component|$label"
         }
 
-        /** The few common AOSP system applications the installed-application fact is limited to. */
-        private val SYSTEM_APPLICATIONS = listOf(
-            "com.android.settings", "com.android.systemui", "com.android.phone", "com.android.contacts", "com.android.calendar", "com.android.deskclock",
-        )
     }
-    private fun systemProperty(name: String): String =
-        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, name) as String
+    private fun systemProperty(name: String): String = runCatching {
+        Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, name) as? String ?: ""
+    }.getOrDefault("")
 
 }

@@ -11,10 +11,12 @@ internal class NeteaseDeviceFingerprint(private val transport: Transport) {
         fun upload(body: ByteArray): String
     }
 
+    data class Registration(val token: String, val registered: Boolean)
+
     /** Mirrors NEDevice.init() followed by getToken(): one upload, the server token is the device token. */
-    fun register(productId: String, collector: NeteaseDeviceCollector): String {
+    fun register(productId: String, collector: NeteaseDeviceCollector): Registration {
         // A registration is made once; sending the same session again is refused as a replay.
-        collector.registeredToken()?.let { return it }
+        collector.registeredToken()?.let { return Registration(it, registered = true) }
         // Without a usable token the earlier session is of no use, and presenting it again is refused as a replay.
         collector.forgetRegistration()
         val plaintext = protobuf(collector.collect(productId))
@@ -31,13 +33,18 @@ internal class NeteaseDeviceFingerprint(private val transport: Transport) {
             zigzag = false,
         )
         val response = transport.upload(blob)
-        if (response.isEmpty()) return android.util.Base64.encodeToString(blob, android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE)
+        if (response.isEmpty()) {
+            return Registration(
+                token = Base64.encodeToString(blob, Base64.NO_WRAP or Base64.URL_SAFE),
+                registered = false,
+            )
+        }
         val result = JSONObject(response)
         if (result.getInt("code") != 200) error("Device token request failed (${result.getInt("code")})")
         val data = result.getJSONObject("data")
         val token = data.getString("dt")
         collector.storeRegistration(data.getString("si"), token, data.getLong("st"), data.getLong("et"))
-        return token
+        return Registration(token = token, registered = true)
     }
 
     companion object {

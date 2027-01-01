@@ -184,10 +184,10 @@ internal fun JsonObject.optionalLong(key: String): Long? = get(key)?.takeUnless 
 internal fun JsonObject.optionalInt(key: String): Int? = get(key)?.takeUnless { it.isJsonNull }?.let { int(key) }
 
 /** Carries a sanitized, bounded service business rejection for direct login UI display. */
-class SourceLoginRejectedException(val displayMessage: String) : java.io.IOException("Source login rejected")
+open class SourceLoginRejectedException(val displayMessage: String) : java.io.IOException("Source login rejected")
 
 /** Raised when the service refused the password login until a verification code is provided instead. */
-class SourceLoginCaptchaRequiredException(val displayMessage: String) : java.io.IOException("Source login captcha required")
+class SourceLoginCaptchaRequiredException(displayMessage: String) : SourceLoginRejectedException(displayMessage)
 
 /** Carries a sanitized recycled/twice-used phone account confirmation challenge. */
 data class SourcePhoneReuseChallenge(

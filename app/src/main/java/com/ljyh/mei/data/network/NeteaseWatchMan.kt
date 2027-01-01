@@ -1,7 +1,7 @@
 package com.ljyh.mei.data.network
 
 import android.content.Context
-import android.util.Base64
+import java.util.Base64
 import java.math.BigInteger
 import java.net.URLEncoder
 import java.security.KeyFactory
@@ -20,66 +20,87 @@ import org.json.JSONObject
  * vendor `WatchMan` runtime (libnetmobsec): the /v2/m/b device registration exchange, the
  * per-request anti-cheat token and the server issued device id.
  */
-internal class NeteaseWatchMan(
-    context: Context,
+internal class NeteaseWatchMan internal constructor(
+    private val store: Store,
     private val transport: Transport,
     private val collector: Collector,
 ) {
-    private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    constructor(
+        context: Context,
+        transport: Transport,
+        collector: Collector,
+    ) : this(SharedPreferencesStore(context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)), transport, collector)
+
+    internal interface Store {
+        fun get(key: String): String
+        fun put(entries: Map<String, String>)
+    }
+
+    private class SharedPreferencesStore(private val preferences: android.content.SharedPreferences) : Store {
+        override fun get(key: String): String = preferences.getString(key, "").orEmpty()
+        override fun put(entries: Map<String, String>) {
+            preferences.edit().apply { entries.forEach { (k, v) -> putString(k, v) } }.apply()
+        }
+    }
 
     private var initialized = false
     private var seq = 0
     private var clockOffset = 0L
 
-    val deviceId: String get() = preferences.getString("DI", "").orEmpty()
+    val deviceId: String get() = store.get("DI")
 
-    val trackId: String get() = preferences.getString("A", "").orEmpty()
+    val trackId: String get() = store.get("A")
 
     fun setServerTrackId(trackId: String) {
-        preferences.edit().putString("A", trackId).apply()
+        store.put(mapOf("A" to trackId))
     }
 
     /** Mirrors WatchMan.getToken(timeoutMs): one registration exchange, then a bound token. */
+    @Synchronized
     fun token(timeoutMs: Int, businessId: String, customTrackId: String): String {
         initialize(businessId, customTrackId)
-        val nonce = nonce()
+        val initialNonce = nonce()
         val wait = if (timeoutMs >= 100) timeoutMs.coerceAtMost(10_000) else timeoutMs
-        val stale = !exchange(nonce, nonce(), wait, businessId, customTrackId)
-        return checkToken(preferences.getString("D", "").orEmpty(), nonce, stale)
+        val (accepted, acceptedNonce) = exchange(initialNonce, nonce(), wait, businessId, customTrackId)
+        return checkToken(store.get("D"), acceptedNonce, !accepted)
     }
 
     /** Mirrors WatchMan initialization: the remote configuration, then the first device data exchange. */
     private fun initialize(businessId: String, customTrackId: String) {
         if (initialized) return
-        initialized = true
         val query = "pn=$businessId"
         val primary = "https://ac.dun.163yun.com/v2/config/android?$query"
-        var configuration = get(primary, 3000)
-        var code = acceptConfiguration(configuration)
-        if (configuration != null && code == 420) code = acceptConfiguration(get(primary, 3000))
+        val configuration = get(primary, 3000)
+        val code = acceptConfiguration(configuration)
+        if (configuration != null && code == 420) acceptConfiguration(get(primary, 3000))
         if (configuration == null) acceptConfiguration(get("https://ac.dun.163.com/v2/config/android?$query", 3000))
 
         val timeout = 10_000
-        val url = preferences.getString("DU", "").orEmpty().ifEmpty { DEVICE_DATA_HOST }
+        val url = store.get("DU").ifEmpty { DEVICE_DATA_HOST }
         val response = post(url, registrationPlaintext("", businessId, customTrackId), timeout)
-        if (response != null) {
-            if (accept(response) == 200) return
-            if (accept(post(url, registrationPlaintext("", businessId, customTrackId), 3000)) == 200) return
-            return
+        val registered = if (response != null) {
+            accept(response) == 200 || accept(post(url, registrationPlaintext("", businessId, customTrackId), 3000)) == 200
+        } else {
+            accept(post(DEVICE_DATA_FALLBACK_HOST, registrationPlaintext("", businessId, customTrackId), 3000)) == 200
         }
-        accept(post(DEVICE_DATA_FALLBACK_HOST, registrationPlaintext("", businessId, customTrackId), 3000))
+        if (registered) {
+            initialized = true
+        }
     }
 
     private fun acceptConfiguration(response: JSONObject?): Int {
         if (response == null) return 0
         val code = response.optInt("code", -1)
-        val result = JSONObject(decodeConfiguration(response.optString("result")))
-        val editor = preferences.edit()
+        if (code != 200) return code
+        val encoded = response.optString("result")
+        if (encoded.isEmpty()) return code
+        val result = runCatching { JSONObject(decodeConfiguration(encoded)) }.getOrNull() ?: return -1
+        val updates = linkedMapOf<String, String>()
         listOf("dcu" to "DU", "bcu" to "BU").forEach { (key, preference) ->
             val host = result.optString(key).let { if (it.startsWith("ac")) "https://$it" else it }
-            editor.putString(preference, host)
+            if (host.isNotEmpty()) updates[preference] = host
         }
-        editor.apply()
+        if (updates.isNotEmpty()) store.put(updates)
         return code
     }
 
@@ -94,16 +115,18 @@ internal class NeteaseWatchMan(
 
     private fun get(url: String, timeoutMs: Int): JSONObject? {
         val response = transport.get(url, timeoutMs)
-        return if (response.first == 200) JSONObject(response.second) else null
+        return if (response.first == 200) runCatching { JSONObject(response.second) }.getOrNull() else null
     }
 
-    private fun exchange(nonce: String, extra: String, timeoutMs: Int, businessId: String, customTrackId: String): Boolean {
-        val primary = preferences.getString("BU", "").orEmpty()
+    private fun exchange(nonce: String, extra: String, timeoutMs: Int, businessId: String, customTrackId: String): Pair<Boolean, String> {
+        val primary = store.get("BU")
         val response = post(primary.ifEmpty { DEFAULT_HOST }, plaintext(nonce, extra, businessId, customTrackId), timeoutMs)
             ?: post(DEFAULT_HOST, plaintext(nonce, extra, businessId, customTrackId), timeoutMs)
         val code = accept(response)
-        if (code != 420) return code == 200
-        return accept(post(primary.ifEmpty { DEFAULT_HOST }, plaintext(nonce(), nonce(), businessId, customTrackId), timeoutMs)) == 200
+        if (code != 420) return (code == 200) to nonce
+        val retryNonce = nonce()
+        val retryAccepted = accept(post(primary.ifEmpty { DEFAULT_HOST }, plaintext(retryNonce, nonce(), businessId, customTrackId), timeoutMs)) == 200
+        return retryAccepted to retryNonce
     }
 
     private fun accept(response: JSONObject?): Int {
@@ -116,16 +139,14 @@ internal class NeteaseWatchMan(
         val ni = if (result?.has("ni") == true) result.optString("ni") else ""
         val di = if (result?.has("di") == true) result.optString("di") else ""
         if (code == 200) {
-            preferences.edit()
-                .apply {
-                    if (tid.isNotEmpty()) putString("A", tid)
-                    if (dt.isNotEmpty()) putString("D", dt)
-                    if (ni.isNotEmpty()) putString("I", ni)
-                    if (di.isNotEmpty()) putString("DI", di)
-                }
-                .apply()
+            val updates = linkedMapOf<String, String>()
+            if (tid.isNotEmpty()) updates["A"] = tid
+            if (dt.isNotEmpty()) updates["D"] = dt
+            if (ni.isNotEmpty()) updates["I"] = ni
+            if (di.isNotEmpty()) updates["DI"] = di
+            if (updates.isNotEmpty()) store.put(updates)
         } else if (code == 420 && timestamp.isNotEmpty()) {
-            val server = timestamp.toLong() / 1000
+            val server = (timestamp.toLongOrNull() ?: 0L) / 1000
             if (server != 0L) clockOffset = System.currentTimeMillis() / 1000 - server
         }
         return code
@@ -136,10 +157,10 @@ internal class NeteaseWatchMan(
         // The wire body is the encrypted envelope: the AES-encrypted payload and the RSA-wrapped key, as cJSON text.
         val (rdata, rk) = encrypt(payload, System.currentTimeMillis() / 1000)
         val envelope = cJSON(mapOf("rdata" to rdata, "rk" to rk))
-        val response = transport.post(url, "d=" + URLEncoder.encode(envelope), timeoutMs)
+        val response = transport.post(url, "d=" + URLEncoder.encode(envelope, Charsets.UTF_8.name()), timeoutMs)
         val code = response.first
         val body = response.second
-        return if (code == 200) JSONObject(body) else null
+        return if (code == 200) runCatching { JSONObject(body) }.getOrNull() else null
     }
 
     // ---- payload -------------------------------------------------------------------------------------------------
@@ -155,7 +176,7 @@ internal class NeteaseWatchMan(
             "5" to seconds(),
             "6" to seq++.toString(),
             "7" to nonce,
-            "8" to preferences.getString("D", "").orEmpty(),
+            "8" to store.get("D"),
             "9" to businessId,
             "10" to customTrackId,
         )
@@ -174,7 +195,7 @@ internal class NeteaseWatchMan(
             "5" to seconds(),
             "6" to seq++.toString(),
             "7" to "",
-            "8" to preferences.getString("D", "").orEmpty(),
+            "8" to store.get("D"),
             "9" to businessId,
             "10" to customTrackId,
             "ch" to collector.channel,
@@ -216,7 +237,7 @@ internal class NeteaseWatchMan(
         val mixed = interleave(now, least)
         val material = mixed + NONCE_SALT.toByteArray()
         val digest = MessageDigest.getInstance("MD5").digest(material)
-        return Base64.encodeToString(digest.copyOfRange(0, 8) + mixed, Base64.NO_WRAP)
+        return Base64.getEncoder().encodeToString(digest.copyOfRange(0, 8) + mixed)
     }
 
     private fun interleave(a: ByteArray, b: ByteArray): ByteArray {
@@ -275,7 +296,7 @@ internal class NeteaseWatchMan(
         val rsa = Cipher.getInstance("RSA/ECB/PKCS1Padding")
         rsa.init(Cipher.ENCRYPT_MODE, publicKey())
         val rk = rsa.doFinal(key)
-        return Base64.encodeToString(rdata, Base64.NO_WRAP) to Base64.encodeToString(rk, Base64.NO_WRAP)
+        return Base64.getEncoder().encodeToString(rdata) to Base64.getEncoder().encodeToString(rk)
     }
 
     private class BionicRandom(seed: Long) {
@@ -350,8 +371,8 @@ internal class NeteaseWatchMan(
     }
 
     interface Transport {
-        fun get(url: String, timeoutMs: Int): android.util.Pair<Int, String>
-        fun post(url: String, body: String, timeoutMs: Int): android.util.Pair<Int, String>
+        fun get(url: String, timeoutMs: Int): Pair<Int, String>
+        fun post(url: String, body: String, timeoutMs: Int): Pair<Int, String>
     }
 
     companion object {

@@ -79,14 +79,14 @@ internal object NeteaseUrsCodecSdk {
                 .getOrNull().orEmpty().ifBlank { System.getProperty("http.agent").orEmpty() }
         }
 
+        private val appContext = context.applicationContext ?: context
+
         fun common(parameters: JSONObject) {
+            val facts = NeteaseDeviceFacts.of(appContext)
             parameters.put("packageSign", crypto.packageSignature)
-                .put("appVersion", NeteaseAndroidClientProfile.APP_VERSION)
-                .let { common ->
-                    // The system and model as the user chose to present them.
-                    val facts = NeteaseDeviceFacts.of(privateContext)
-                    common.put("systemVersion", facts.osSdk).put("model", facts.model)
-                }
+                .put("appVersion", facts.appVersion)
+                .put("systemVersion", facts.osSdk)
+                .put("model", facts.model)
                 .put("uniqueId", uniqueId).put("aId", "private").put("carrier", "private")
                 .put("network", "private").put("resolution", "private").put("emulator", 0)
                 .put("wmf", 0).put("ydUniqueId", "")
